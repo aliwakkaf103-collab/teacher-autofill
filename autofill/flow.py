@@ -60,6 +60,13 @@ class Bot:
         if st and st["mode"] == "learn":
             return self._learn_step(uid, st, t)
         if st and st["mode"] == "confirm":
+            if t == "احفظ" and st.get("fixed"):
+                cur = self.v.get(uid)
+                for k, v in st.pop("fixed"):
+                    cur[k] = v
+                self.v.put(uid, cur)
+                if not st.get("cand"):
+                    return "حدّثت ملفك بالقيمة الصحيحة. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
             if t == "احفظ" and st.get("cand"):
                 st["mode"] = "learn"
                 st["listed"] = False
@@ -130,15 +137,23 @@ class Bot:
                     answers[fld.entry_id] = m
                 else:
                     human.append(fld)
-        req_human = [f for f in human if f.required]
+        fix = {}
+        pd2 = matcher.derived(prof)
+        for fld in form.fields:  # a stored value the form's own list would reject: ask again, never send it
+            k = matcher.key_for(fld.title, prof.get("_aliases"))
+            if k and pd2.get(k) and fld.options and fld.entry_id not in answers and any(h.entry_id == fld.entry_id for h in human):
+                fix[fld.entry_id] = (k, pd2[k])
+        req_human = [f for f in human if f.required or f.entry_id in fix]
         self.state[uid] = {"mode": "confirm", "form": form, "answers": answers, "human": human,
-                           "queue": list(req_human)}
+                           "queue": list(req_human), "fix": fix}
         byid = {f.entry_id: f for f in form.fields}
         lines = [f"النموذج: {form.title}", "سأعبّي:"]
         lines += [f"• {byid[e].title}: {a}" for e, a in answers.items()]
+        for e, (k, v) in fix.items():
+            lines.append(f"⚠️ {byid[e].title}: قيمتك المحفوظة «{v}» مو من خيارات هالنموذج، فما رح أرسلها. رح أسألك عنها.")
         if req_human:
             self.state[uid]["mode"] = "ask"
-            lines.append(f"عندي {len(req_human)} أسئلة إلزامية تحتاج جوابك أنت، سأسألك واحداً واحداً. «لا» للإلغاء.")
+            lines.append(f"عندي {len(req_human)} أسئلة تحتاج جوابك أنت، سأسألك واحداً واحداً. «لا» للإلغاء.")
             lines.append(self._ask(self.state[uid]))
         else:
             lines.append("اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if form.prefill_only
@@ -335,6 +350,8 @@ class Bot:
             val = "%04d-%02d-%02d" % p
         if isinstance(val, str) and not matcher.key_for(f.title, (self.v.get(uid) or {}).get("_aliases")):
             st.setdefault("cand", []).append((f.title, val))
+        if f.entry_id in st.get("fix", {}):
+            st.setdefault("fixed", []).append((st["fix"][f.entry_id][0], val))
         st["answers"][f.entry_id] = val
         st["human"] = [h for h in st["human"] if h.entry_id != f.entry_id]
         st["queue"].pop(0)
@@ -345,6 +362,8 @@ class Bot:
         lines = ["الملخص النهائي:"] + [f"• {byid[e].title}: {a}" for e, a in st["answers"].items()]
         tail = ["اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if st["form"].prefill_only
                 else "اكتب «نعم» للإرسال أو «لا» للإلغاء."]
+        if st.get("fixed"):
+            tail.insert(0, "صححتلك قيمة محفوظة غلط. اكتب «احفظ» لأحدّث ملفك فيها للمرات القادمة.")
         if st.get("cand"):
             tail.insert(0, "إذا في جواب من هدول بدك أحفظو بملفك لمرات قادمة اكتب «احفظ».")
         return "\n".join(lines + tail)
@@ -367,4 +386,4 @@ class Bot:
                 ok = gforms.submit(self.http, form, st["answers"])
         except Exception:
             ok = False
-        return f"✅ أُرسل النموذج: {st['form'].title}" if ok else "⚠️ لم أستطع تأكيد الإرسال. تحقق من النموذج يدوياً."
+        return f"✅ أُرسل النموذج: {st['form'].title}" if ok else "⚠️ النموذج ما قبل الإرسال أو ما قدرت أتأكد منه (ممكن رفض قيمة). تحقق منه يدوياً. لتصحيح قيمة محفوظة اكتب «تعديل»، ولإعادة المحاولة أرسل الرابط من جديد وبتشوف الملخص قبل أي إرسال."
