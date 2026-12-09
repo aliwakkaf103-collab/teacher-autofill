@@ -2,10 +2,11 @@
 register profile -> send form link -> preview -> confirm -> submit -> receipt."""
 from __future__ import annotations
 import re
-from . import gforms, matcher
+from . import gforms, kobo, matcher
 from .vault import Vault
 
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
+KOBO_URL = re.compile(r"https?://\S+")
 STEPS = [("full_name", "اكتب اسمك الثلاثي"), ("phone", "رقم هاتفك (واتساب)"),
          ("institution", "اسم مؤسستك / مدرستك"), ("residence", "محافظة الإقامة")]
 YES = {"نعم", "اي", "أي", "تمام", "ارسل", "أرسل", "yes", "ok", "y"}
@@ -50,7 +51,7 @@ class Bot:
                 self.state.pop(uid)
                 return "أُلغي. لم يُرسل شيء."
             return "اكتب «نعم» للإرسال أو «لا» للإلغاء."
-        m = URL.search(t)
+        m = URL.search(t) or KOBO_URL.search(t)
         if m:
             return self._preview(uid, m.group(0))
         return "أرسل رابط نموذج Google، أو اكتب «تسجيل» لإدخال بياناتك."
@@ -59,13 +60,21 @@ class Bot:
         prof = self.v.get(uid)
         if not prof:
             return "سجّل بياناتك أولاً: اكتب «تسجيل»."
-        r = self.fetch(url)
-        form = gforms.parse_form(r.text, str(r.url))
+        if kobo.matches(url):
+            try:
+                xml, final = kobo.fetch_form(self.http, url)
+                form = kobo.parse_form(xml, final)
+            except Exception:
+                return "تعذّر قراءة نموذج Kobo. لن أرسل شيئاً."
+        else:
+            r = self.fetch(url)
+            form = gforms.parse_form(r.text, str(r.url))
         if form.login_required or not form.fields:
             return "هذا النموذج يتطلب تسجيل دخول أو غير مدعوم حالياً. لن أرسل شيئاً."
         if form.multi_page:
             return "النموذج متعدد الصفحات، غير مدعوم في هذه النسخة."
-        answers, human, _ = matcher.plan(form.fields, prof)
+        answers, human, missing = matcher.plan(form.fields, prof)
+        human = human + missing  # profile fields we don't hold are asked in chat, never sent blank
         req_human = [f for f in human if f.required]
         self.state[uid] = {"mode": "confirm", "form": form, "answers": answers, "human": human,
                            "queue": list(req_human)}
@@ -116,5 +125,12 @@ class Bot:
         if any(f.required for f in st["human"]):
             return "في أسئلة إلزامية تحتاج جوابك، لا يمكن الإرسال بعد."
         self.state.pop(uid)
-        ok = gforms.submit(self.http, st["form"], st["answers"])
+        form = st["form"]
+        try:
+            if isinstance(form, kobo.KoboForm):
+                ok = kobo.submit(self.http, form, st["answers"], allow_real=True)  # only after explicit نعم
+            else:
+                ok = gforms.submit(self.http, form, st["answers"])
+        except Exception:
+            ok = False
         return f"✅ أُرسل النموذج: {st['form'].title}" if ok else "⚠️ لم أستطع تأكيد الإرسال. تحقق من النموذج يدوياً."

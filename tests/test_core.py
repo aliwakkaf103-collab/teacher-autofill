@@ -68,3 +68,13 @@ def test_inchat_answers_then_confirm_then_submit(tmp_path):
     assert b.state[5]["mode"] == "confirm" and posts == []
     assert "✅" in b.handle(5, "نعم") and len(posts) == 1
     assert 5 not in b.state
+
+
+def test_missing_required_profile_field_is_asked_not_sent_blank(tmp_path):
+    http = types.SimpleNamespace(post=lambda *a, **k: 1 / 0)
+    resp = types.SimpleNamespace(text=HTML, url=URL)
+    b = Bot(Vault(str(tmp_path / "v.json"), Vault.new_key()), http, fetch=lambda u: resp)
+    b.v.put(5, {"full_name": "علي"})
+    out = b.handle(5, "https://forms.gle/abc")
+    assert b.state[5]["mode"] == "ask"
+    assert any("هاتف" in f.title for f in b.state[5]["queue"])

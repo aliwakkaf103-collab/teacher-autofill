@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<h:html xmlns="http://www.w3.org/2002/xforms" xmlns:h="http://www.w3.org/1999/xhtml" xmlns:jr="http://openrosa.org/javarosa" xmlns:orx="http://openrosa.org/xforms" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <h:head>
+    <h:title>استمارة تسجيل المعلمين</h:title>
+    <model>
+      <itext>
+        <translation lang="Arabic" default="true()">
+          <text id="/data/full_name:label"><value>الاسم الثلاثي</value></text>
+          <text id="/data/phone:label"><value>رقم الهاتف</value></text>
+          <text id="/data/birth_date:label"><value>تاريخ الميلاد</value></text>
+          <text id="/data/governorate:label"><value>المحافظة</value></text>
+          <text id="/data/governorate/homs:label"><value>حمص</value></text>
+          <text id="/data/governorate/hama:label"><value>حماة</value></text>
+          <text id="/data/governorate/damascus:label"><value>دمشق</value></text>
+          <text id="/data/governorate/aleppo:label"><value>حلب</value></text>
+          <text id="/data/school:label"><value>اسم المدرسة</value></text>
+          <text id="/data/languages:label"><value>لغات التدريس</value></text>
+          <text id="/data/languages/ar:label"><value>عربي</value></text>
+          <text id="/data/languages/en:label"><value>إنكليزي</value></text>
+          <text id="/data/languages/fr:label"><value>فرنسي</value></text>
+          <text id="/data/motivation:label"><value>لماذا ترغب بالانضمام إلى برنامج التدريب؟</value></text>
+        </translation>
+        <translation lang="English">
+          <text id="/data/full_name:label"><value>Full name</value></text>
+          <text id="/data/phone:label"><value>Phone number</value></text>
+          <text id="/data/birth_date:label"><value>Date of birth</value></text>
+          <text id="/data/governorate:label"><value>Governorate</value></text>
+          <text id="/data/governorate/homs:label"><value>Homs</value></text>
+          <text id="/data/governorate/hama:label"><value>Hama</value></text>
+          <text id="/data/governorate/damascus:label"><value>Damascus</value></text>
+          <text id="/data/governorate/aleppo:label"><value>Aleppo</value></text>
+          <text id="/data/school:label"><value>School name</value></text>
+          <text id="/data/languages:label"><value>Teaching languages</value></text>
+          <text id="/data/languages/ar:label"><value>Arabic</value></text>
+          <text id="/data/languages/en:label"><value>English</value></text>
+          <text id="/data/languages/fr:label"><value>French</value></text>
+          <text id="/data/motivation:label"><value>Why do you want to join the training program?</value></text>
+        </translation>
+      </itext>
+      <instance>
+        <data id="teacher_registration" version="2026120901">
+          <full_name/>
+          <phone/>
+          <birth_date/>
+          <governorate/>
+          <school/>
+          <languages/>
+          <motivation/>
+          <meta>
+            <instanceID/>
+          </meta>
+        </data>
+      </instance>
+      <bind nodeset="/data/full_name" type="string" required="true()"/>
+      <bind nodeset="/data/phone" type="string" required="true()"/>
+      <bind nodeset="/data/birth_date" type="date"/>
+      <bind nodeset="/data/governorate" type="select1" required="true()"/>
+      <bind nodeset="/data/school" type="string"/>
+      <bind nodeset="/data/languages" type="select"/>
+      <bind nodeset="/data/motivation" type="string" required="true()"/>
+      <bind nodeset="/data/meta/instanceID" type="string" readonly="true()" jr:preload="uid"/>
+      <submission action="%%SUBMISSION_URL%%" method="post" orx:send-encoded-url="true()"/>
+    </model>
+  </h:head>
+  <h:body>
+    <input ref="/data/full_name"><label ref="jr:itext('/data/full_name:label')"/></input>
+    <input ref="/data/phone"><label ref="jr:itext('/data/phone:label')"/></input>
+    <input ref="/data/birth_date"><label ref="jr:itext('/data/birth_date:label')"/></input>
+    <select1 ref="/data/governorate">
+      <label ref="jr:itext('/data/governorate:label')"/>
+      <item><label ref="jr:itext('/data/governorate/homs:label')"/><value>homs</value></item>
+      <item><label ref="jr:itext('/data/governorate/hama:label')"/><value>hama</value></item>
+      <item><label ref="jr:itext('/data/governorate/damascus:label')"/><value>damascus</value></item>
+      <item><label ref="jr:itext('/data/governorate/aleppo:label')"/><value>aleppo</value></item>
+    </select1>
+    <input ref="/data/school"><label ref="jr:itext('/data/school:label')"/></input>
+    <select ref="/data/languages">
+      <label ref="jr:itext('/data/languages:label')"/>
+      <item><label ref="jr:itext('/data/languages/ar:label')"/><value>ar</value></item>
+      <item><label ref="jr:itext('/data/languages/en:label')"/><value>en</value></item>
+      <item><label ref="jr:itext('/data/languages/fr:label')"/><value>fr</value></item>
+    </select>
+    <textarea ref="/data/motivation"><label ref="jr:itext('/data/motivation:label')"/></textarea>
+  </h:body>
+</h:html>

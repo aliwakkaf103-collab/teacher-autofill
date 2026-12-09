@@ -4,6 +4,10 @@ import re
 from .gforms import Field
 
 RULES = {
+    "national_id": r"الرقم الوطني|national\s*id|رقم الهويه",
+    "birth_date": r"تاريخ الميلاد|المواليد|birth",
+    "gender": r"الجنس|gender|sex",
+    "qualification": r"المؤهل|الشهاده|الدرجه العلميه|qualification|degree",
     "phone": r"هاتف|جوال|موبايل|واتساب|phone|mobile|whatsapp",
     "email": r"بريد|ايميل|e-?mail",
     "institution": r"المؤسسة|الجهة|مكان العمل|institution|employer|organization",
@@ -12,7 +16,7 @@ RULES = {
     "subject": r"المادة|الاختصاص|التخصص|subject|specialty",
     "full_name": r"الاسم|full\s*name|^name$|your name",
 }
-ORDER = ["phone", "email", "institution", "school", "residence", "subject", "full_name"]
+ORDER = ["national_id", "birth_date", "gender", "qualification", "phone", "email", "institution", "school", "residence", "subject", "full_name"]
 _NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"})
 
 
