@@ -41,3 +41,10 @@ def pdf_to_labels(data: bytes) -> list:
         if 3 <= len(s) <= 200 and s not in seen and not s.lower().startswith(("page ", "http", "sign in", "switch account")):
             seen.add(s); labels.append(s)
     return labels
+
+
+def form_url_in(html: str) -> str:
+    """A Google Form URL naming the form inside a saved page (canonical/og:url/action), else ''."""
+    import re
+    m = re.search(r"https://docs\.google\.com/forms/d/e/[A-Za-z0-9_-]+", html)
+    return m.group(0) if m else ""

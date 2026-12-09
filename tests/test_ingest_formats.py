@@ -46,3 +46,26 @@ def test_pdf_labels_only(tmp_path):
     subprocess.run(["soffice", "--headless", "--convert-to", "pdf", "--outdir", str(tmp_path), str(p)], capture_output=True, timeout=60)
     out = bot(tmp_path).admin_ingest_file(1, URL, "a.pdf", (tmp_path / "a.pdf").read_bytes())
     assert "عناوين" in out
+
+
+def test_file_without_caption_asks_for_url_then_ingests(tmp_path):
+    b = bot(tmp_path)
+    page = HTML.replace("https://docs.google.com/forms/d/e/", "https://x.invalid/")  # no self-URL inside
+    out = b.admin_ingest_file(1, "", "p.html", page.encode())
+    assert "رابط النموذج" in out and 1 in b.pending_file
+    assert "تمت إضافة" in b.handle(1, URL)
+    assert 1 not in b.pending_file
+
+
+def test_caption_missing_but_page_names_its_form(tmp_path):
+    b = bot(tmp_path)
+    page = HTML + f"<link rel='canonical' href='{URL}'>"
+    assert "تمت إضافة" in b.admin_ingest_file(1, "", "p.html", page.encode())
+
+
+def test_pending_file_can_be_cancelled_and_non_admin_cannot_use_it(tmp_path):
+    b = bot(tmp_path)
+    b.admin_ingest_file(1, "", "p.html", HTML.replace("docs.google.com/forms/d/e/", "x.invalid/").encode())
+    assert b.handle(2, URL) != ""  # other user: ordinary flow, pending untouched
+    assert 1 in b.pending_file
+    assert "أُلغي" in b.handle(1, "لا")

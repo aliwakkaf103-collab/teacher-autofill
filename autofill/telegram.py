@@ -34,6 +34,8 @@ def main():
                 info = http.get(f"{api}/getFile", params={"file_id": doc["file_id"]}).json()["result"]
                 raw = http.get(f"https://api.telegram.org/file/bot{tok}/{info['file_path']}").content
                 say(m["chat"]["id"], bot.admin_ingest_file(m["from"]["id"], m.get("caption", ""), doc.get("file_name", ""), raw))
+            elif doc:
+                say(m["chat"]["id"], "هذا البوت ما بيستقبل ملفات. أرسل رابط النموذج كنص.")
             elif m.get("text"):
                 say(m["chat"]["id"], bot.handle(m["from"]["id"], m["text"]))
             while bot.outbox:

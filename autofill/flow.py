@@ -17,10 +17,16 @@ class Bot:
         self.cache, self.admins = cache, set(admins)
         self.outbox: list[tuple[int, str]] = []  # (telegram id, text) the runner drains
         self.fetch = fetch or (lambda u: http.get(u, follow_redirects=True))
+        self.pending_file: dict[int, str] = {}  # admin file waiting for its form URL; memory only
         self.state: dict[int, dict] = {}  # memory only; pending previews never persisted
 
     def handle(self, uid: int, text: str) -> str:
         t = text.strip()
+        if uid in self.pending_file and gforms.form_id(t):
+            return self.admin_ingest(uid, t, self.pending_file.pop(uid))
+        if uid in self.pending_file and t in NO:
+            self.pending_file.pop(uid)
+            return "أُلغي الملف."
         low = t.lower()
         if low in ("/start", "start"):
             return "أهلاً. أحفظ بياناتك مرة واحدة وأعبّي النماذج عنك.\nتسجيل: إدخال بياناتك (أسئلة قصيرة، وتقدر تتخطى)\nملفي: عرض بياناتك\nتعديل: تغيير حقل\nاحذف بياناتي: حذف كل شي"
@@ -173,6 +179,13 @@ class Bot:
             return ("قرأت عناوين الأسئلة فقط من الـPDF (بدون أرقام الحقول، تأتي لاحقاً من الـscout). لم أخزّن النموذج.\n"
                     + "\n".join(lines))
         html = ingest.mhtml_to_html(data) if kind == "mhtml" else data.decode("utf-8", "replace")
+        if not gforms.form_id(caption):
+            fid = ingest.form_url_in(html)  # a saved page usually names its own form
+            if fid:
+                caption = fid
+            else:
+                self.pending_file[uid] = html  # memory only
+                return "استلمت الملف بس ما لقيت رابط النموذج. أرسل لي رابط النموذج (docs.google.com/forms/...) برسالة وبربطه بالملف."
         return self.admin_ingest(uid, caption, html)
 
     def _learn_next(self, st: dict) -> str:
