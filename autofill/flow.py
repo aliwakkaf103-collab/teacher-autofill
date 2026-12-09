@@ -41,6 +41,16 @@ class Bot:
             if cur:
                 return "عندك بيانات محفوظة:\n" + prof_mod.summary(cur) + "\n\nلتغيير حقل اكتب «تعديل». للبدء من الصفر اكتب «تسجيل جديد»."
             return self._start_reg(uid)
+        if t == "محفوظاتي":
+            cur = self.v.get(uid) or {}
+            sv = cur.get("_saved") or {}
+            return ("المحفوظات (%d):\n" % len(sv) + "\n".join(f"• {k}: {v}" for k, v in sv.items()) + "\nلحذفها اكتب «امسح المحفوظات».") if sv else "ما عندك محفوظات."
+        if t == "امسح المحفوظات":
+            cur = self.v.get(uid)
+            if cur and cur.pop("_saved", None) is not None:
+                self.v.put(uid, cur)
+                return "تم مسح المحفوظات."
+            return "ما عندك محفوظات."
         if t == "ملفي":
             cur = self.v.get(uid)
             return (prof_mod.summary(cur) + "\n\nللتغيير اكتب «تعديل».") if cur else NO_PROFILE
@@ -61,6 +71,22 @@ class Bot:
         if st and st["mode"] == "learn":
             return self._learn_step(uid, st, t)
         if st and st["mode"] == "confirm":
+            if t == "احفظ الكل" and st.get("asked"):
+                cur = self.v.get(uid)
+                sv = cur.setdefault("_saved", {})
+                for title, val in st["asked"]:
+                    sv[matcher.norm(title)] = val
+                self.v.put(uid, cur)
+                n = len(st.pop("asked"))
+                return f"حفظت {n} جواب بملفك (مشفّر). المرة الجاية ما رح أسألك عنهم. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
+            if t == "جدّد" and st.get("saved_ids"):
+                byid = {x.entry_id: x for x in st["form"].fields}
+                for e in sorted(st.pop("saved_ids")):
+                    st["answers"].pop(e, None)
+                    st["queue"].append(byid[e])
+                    st["human"].append(byid[e])
+                st["mode"] = "ask"
+                return "تمام، رح أسألك عنها من جديد.\n" + self._ask(st)
             if t == "احفظ" and st.get("fixed"):
                 cur = self.v.get(uid)
                 for k, v in st.pop("fixed"):
@@ -132,6 +158,22 @@ class Bot:
             return "النموذج متعدد الصفحات، غير مدعوم في هذه النسخة."
         answers, human, missing = matcher.plan(form.fields, prof)
         human = human + missing  # profile fields we don't hold are asked in chat, never sent blank
+        saved_ids = set()
+        saved = prof.get("_saved") or {}
+        if saved:  # answers the teacher chose to keep («احفظ الكل»): reuse them, ask only what is new
+            for f in list(human):
+                v = saved.get(matcher.norm(f.title))
+                if not v or f.kind in ("upload", "checkbox"):
+                    continue
+                if f.options:
+                    v = matcher.match_option(v, f.options)
+                    if v is None:
+                        continue
+                if isinstance(form, kobo.KoboForm) and form.cascade and f.entry_id in form.cascade:
+                    continue
+                answers[f.entry_id] = v
+                saved_ids.add(f.entry_id)
+            human = [h for h in human if h.entry_id not in saved_ids]
         if isinstance(form, kobo.KoboForm) and form.cascade:  # dependent dropdowns: only valid choices for the parent answer
             pd = matcher.derived(prof)
             for fld in form.fields:
@@ -156,10 +198,14 @@ class Bot:
             return self._by_hand(form, answers, "محمي بكابتشا (تحقق إنك شخص)")
         req_human = [f for f in human if f.required or f.entry_id in fix]
         self.state[uid] = {"mode": "confirm", "form": form, "answers": answers, "human": human,
-                           "queue": list(req_human), "fix": fix}
+                           "queue": list(req_human), "fix": fix, "saved_ids": saved_ids, "asked": []}
         byid = {f.entry_id: f for f in form.fields}
         lines = [f"النموذج: {form.title}", "سأعبّي:"]
-        lines += [f"• {byid[e].title}: {a}" for e, a in answers.items()]
+        lines += [f"• {byid[e].title}: {a}" for e, a in answers.items() if e not in saved_ids]
+        if saved_ids:
+            lines.append("من محفوظاتك (مدرسة/جهة) :")
+            lines += [f"• {byid[e].title}: {answers[e]}" for e in answers if e in saved_ids]
+            lines.append("إذا تغيّر شي منها اكتب «جدّد» وبسألك عنها من جديد.")
         for e, (k, v) in fix.items():
             lines.append(f"⚠️ {byid[e].title}: قيمتك المحفوظة «{v}» مو من خيارات هالنموذج، فما رح أرسلها. رح أسألك عنها.")
         if req_human:
@@ -389,6 +435,8 @@ class Bot:
         if f.entry_id in st.get("fix", {}):
             st.setdefault("fixed", []).append((st["fix"][f.entry_id][0], val))
         st["answers"][f.entry_id] = val
+        if isinstance(val, str) and val:
+            st.setdefault("asked", []).append((f.title, val))
         st["human"] = [h for h in st["human"] if h.entry_id != f.entry_id]
         st["queue"].pop(0)
         if st["queue"]:
@@ -400,6 +448,8 @@ class Bot:
                 else "اكتب «نعم» للإرسال أو «لا» للإلغاء."]
         if st.get("fixed"):
             tail.insert(0, "صححتلك قيمة محفوظة غلط. اكتب «احفظ» لأحدّث ملفك فيها للمرات القادمة.")
+        if st.get("asked"):
+            tail.insert(0, "لتحفظ هالأجوبة (بيانات المدرسة/الجهة...) وما أسألك عنها مرة ثانية اكتب «احفظ الكل». بتنحذف مع «احذف بياناتي».")
         if st.get("cand"):
             tail.insert(0, "إذا في جواب من هدول بدك أحفظو بملفك لمرات قادمة اكتب «احفظ».")
         return "\n".join(lines + tail)
