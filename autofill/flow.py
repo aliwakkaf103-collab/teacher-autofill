@@ -105,7 +105,7 @@ class Bot:
 
     def _start_reg(self, uid: int) -> str:
         self.state[uid] = {"mode": "reg", "i": 0, "p": {}, "saved": False}
-        return "نبدأ. أسئلة قصيرة، وأي سؤال بتقدر تكتب «تخطي».\n\n" + self._q(0)
+        return "🔒 بياناتك مشفّرة، لا تُشارك مع أي جهة، وتُحذف متى طلبت («احذف بياناتي»).\nنبدأ. أسئلة قصيرة، وأي سؤال بتقدر تكتب «تخطي».\n\n" + self._q(0)
 
     @staticmethod
     def _q(i: int) -> str:

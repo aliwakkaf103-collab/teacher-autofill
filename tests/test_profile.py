@@ -36,7 +36,7 @@ def test_validators():
 def test_full_registration_skip_review_confirm(tmp_path):
     b = _bot(tmp_path)
     out = b.handle(1, "تسجيل")
-    assert "1/" in out and "[الهوية]" in out
+    assert "1/" in out and "[الهوية]" in out and "مشفّرة" in out and "احذف بياناتي" in out
     answers = {"full_name": "علي وقاف", "birth_date": "20/5/2004", "gender": "ذكر", "phone": "0944000000"}
     for _ in range(len(profile.FIELDS)):
         key = profile.FIELDS[b.state[1]["i"]][1]
