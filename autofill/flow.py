@@ -2,13 +2,11 @@
 register profile -> send form link -> preview -> confirm -> submit -> receipt."""
 from __future__ import annotations
 import re
-from . import enketo, gforms, kobo, matcher
+from . import enketo, gforms, kobo, matcher, profile as prof_mod
 from .vault import Vault
 
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
 KOBO_URL = re.compile(r"https?://\S+")
-STEPS = [("full_name", "اكتب اسمك الثلاثي"), ("phone", "رقم هاتفك (واتساب)"),
-         ("institution", "اسم مؤسستك / مدرستك"), ("residence", "محافظة الإقامة")]
 YES = {"نعم", "اي", "أي", "تمام", "ارسل", "أرسل", "yes", "ok", "y"}
 NO = {"لا", "الغاء", "إلغاء", "no", "cancel"}
 
@@ -23,22 +21,29 @@ class Bot:
         t = text.strip()
         low = t.lower()
         if low in ("/start", "start"):
-            return "أهلاً. أحفظ بياناتك مرة واحدة وأعبّي النماذج عنك. للتسجيل اكتب: تسجيل\nلحذف بياناتك: احذف بياناتي"
+            return "أهلاً. أحفظ بياناتك مرة واحدة وأعبّي النماذج عنك.\nتسجيل: إدخال بياناتك (أسئلة قصيرة، وتقدر تتخطى)\nملفي: عرض بياناتك\nتعديل: تغيير حقل\nاحذف بياناتي: حذف كل شي"
         if t == "احذف بياناتي":
             self.state.pop(uid, None)
             return "تم حذف كل بياناتك." if self.v.delete(uid) else "لا توجد بيانات محفوظة."
+        if t in ("تسجيل جديد", "ابدأ من جديد"):
+            return self._start_reg(uid)
         if t == "تسجيل":
-            self.state[uid] = {"mode": "reg", "i": 0, "p": {}}
-            return STEPS[0][1]
+            cur = self.v.get(uid)
+            if cur:
+                return "عندك بيانات محفوظة:\n" + prof_mod.summary(cur) + "\n\nلتغيير حقل اكتب «تعديل». للبدء من الصفر اكتب «تسجيل جديد»."
+            return self._start_reg(uid)
+        if t == "ملفي":
+            cur = self.v.get(uid)
+            return (prof_mod.summary(cur) + "\n\nللتغيير اكتب «تعديل».") if cur else "ما عندك ملف. اكتب «تسجيل»."
+        if t == "تعديل":
+            cur = self.v.get(uid)
+            if not cur:
+                return "ما عندك ملف. اكتب «تسجيل»."
+            self.state[uid] = {"mode": "pick", "p": dict(cur), "saved": True}
+            return self._pick_list()
         st = self.state.get(uid)
-        if st and st["mode"] == "reg":
-            st["p"][STEPS[st["i"]][0]] = t
-            st["i"] += 1
-            if st["i"] < len(STEPS):
-                return STEPS[st["i"]][1]
-            self.v.put(uid, st["p"])
-            self.state.pop(uid)
-            return "تم الحفظ (مشفّر). أرسل رابط نموذج Google لأعبّيه."
+        if st and st["mode"] in ("reg", "edit1", "pick", "review"):
+            return self._reg_step(uid, st, t)
         if st and st["mode"] == "ask":
             if t in NO or low in NO:
                 self.state.pop(uid)
@@ -98,6 +103,61 @@ class Bot:
             lines.append("اكتب «نعم» للإرسال أو «لا» للإلغاء.")
         return "\n".join(lines)
 
+    def _start_reg(self, uid: int) -> str:
+        self.state[uid] = {"mode": "reg", "i": 0, "p": {}, "saved": False}
+        return "نبدأ. أسئلة قصيرة، وأي سؤال بتقدر تكتب «تخطي».\n\n" + self._q(0)
+
+    @staticmethod
+    def _q(i: int) -> str:
+        g, k, q, _ = prof_mod.FIELDS[i]
+        head = f"[{g}] " if i == 0 or prof_mod.FIELDS[i - 1][0] != g else ""
+        return f"{head}{i + 1}/{len(prof_mod.FIELDS)} {q}"
+
+    @staticmethod
+    def _pick_list() -> str:
+        return "أي حقل تعدّل؟ اكتب رقمه:\n" + "\n".join(
+            f"{i + 1}) {prof_mod.LABELS[k]}" for i, (_, k, _, _) in enumerate(prof_mod.FIELDS)) + "\nأو «تم» للحفظ."
+
+    def _review(self, uid: int, st: dict) -> str:
+        st["mode"] = "review"
+        return "ملفك:\n" + prof_mod.summary(st["p"]) + "\n\nاكتب «تأكيد» للحفظ أو «تعديل» لتغيير حقل."
+
+    def _reg_step(self, uid: int, st: dict, t: str) -> str:
+        mode = st["mode"]
+        if mode == "review":
+            if t == "تأكيد":
+                self.v.put(uid, st["p"])
+                self.state.pop(uid)
+                return "تم الحفظ (مشفّر) ✅. أرسل رابط نموذج لأعبّيه. «ملفي» لعرض بياناتك، «تعديل» لتغييرها."
+            if t == "تعديل":
+                st["mode"] = "pick"
+                return self._pick_list()
+            return "اكتب «تأكيد» للحفظ أو «تعديل»."
+        if mode == "pick":
+            if t == "تم":
+                return self._review(uid, st)
+            d = t.translate(prof_mod.AR_DIGITS)
+            if not d.isdigit() or not 0 < int(d) <= len(prof_mod.FIELDS):
+                return "رقم غير صحيح.\n" + self._pick_list()
+            st["i"], st["mode"] = int(d) - 1, "edit1"
+            return prof_mod.FIELDS[st["i"]][2]
+        i = st["i"]
+        _, key, _, kind = prof_mod.FIELDS[i]
+        if t in prof_mod.SKIP:
+            if mode == "edit1":
+                st["p"].pop(key, None)
+        else:
+            ok, val = prof_mod.validate(kind, t)
+            if not ok:
+                return val
+            st["p"][key] = val
+        if mode == "edit1":
+            return self._review(uid, st)
+        st["i"] += 1
+        if st["i"] < len(prof_mod.FIELDS):
+            return self._q(st["i"])
+        return self._review(uid, st)
+
     @staticmethod
     def _ask(st: dict) -> str:
         f = st["queue"][0]
@@ -120,6 +180,11 @@ class Bot:
                 if not d.isdigit() or not 0 < int(d) <= len(f.options):
                     return "رقم غير صحيح.\n" + self._ask(st)
                 val = f.options[int(d) - 1]
+        if f.kind == "date" and not f.options:
+            p = prof_mod.parse_date(t)
+            if not p:
+                return "اكتب التاريخ هكذا: 1990/5/20\n" + self._ask(st)
+            val = "%04d-%02d-%02d" % p
         st["answers"][f.entry_id] = val
         st["human"] = [h for h in st["human"] if h.entry_id != f.entry_id]
         st["queue"].pop(0)

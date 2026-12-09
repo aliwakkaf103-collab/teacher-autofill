@@ -60,8 +60,20 @@ def parse_form(html: str, form_url: str = "") -> Form:
                 m.group(1) if m else "", pages > 1)
 
 
+def _split_date(v):
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", v) if isinstance(v, str) else None
+    return m.groups() if m else None
+
+
 def build_payload(form: Form, answers: dict) -> dict:
-    out = {f"entry.{eid}": v for eid, v in answers.items()}
+    kinds = {f.entry_id: f.kind for f in form.fields}
+    out: dict = {}
+    for eid, v in answers.items():
+        d = _split_date(v) if kinds.get(eid) == "date" else None
+        if d:  # Google date fields post as entry.ID_year / _month / _day
+            out[f"entry.{eid}_year"], out[f"entry.{eid}_month"], out[f"entry.{eid}_day"] = (str(int(x)) for x in d)
+        else:
+            out[f"entry.{eid}"] = v
     if form.fbzx:
         out["fbzx"] = form.fbzx
     return out

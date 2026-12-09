@@ -4,19 +4,31 @@ import re
 from .gforms import Field
 
 RULES = {
-    "national_id": r"الرقم الوطني|national\s*id|رقم الهويه",
-    "birth_date": r"تاريخ الميلاد|المواليد|birth",
-    "gender": r"الجنس|gender|sex",
-    "qualification": r"المؤهل|الشهاده|الدرجه العلميه|qualification|degree",
+    "father_name": r"اسم الاب|اسم والد",
+    "mother_name": r"اسم الام|اسم والده",
+    "birth_place": r"مكان الولاده|محل الولاده|مكان الميلاد",
+    "birth_date": r"تاريخ الميلاد|تاريخ الولاده|المواليد|birth",
+    "hire_date": r"تاريخ التعيين|تاريخ المباشره|hire date",
+    "national_id": r"الرقم الوطني|رقم الهويه|national\s*id|id number",
+    "employee_id": r"الرقم الوظيفي|رقم الموظف|رقم التعيين|employee\s*id",
+    "gender": r"الجنس|gender|\bsex\b",
     "phone": r"هاتف|جوال|موبايل|واتساب|phone|mobile|whatsapp",
     "email": r"بريد|ايميل|e-?mail",
-    "institution": r"المؤسسة|الجهة|مكان العمل|institution|employer|organization",
-    "school": r"المدرسة|school",
-    "residence": r"الاقامة|المحافظة|السكن|residence|governorate",
+    "directorate": r"المديريه|directorate",
+    "institution": r"المؤسسه|الجهه|مكان العمل|institution|employer|organization",
+    "school": r"المدرسه|school",
+    "job_title": r"المسمى الوظيفي|job title|position",
+    "years_experience": r"سنوات الخبره|years of experience|experience",
+    "grades": r"الصفوف|grades",
     "subject": r"المادة|الاختصاص|التخصص|subject|specialty",
+    "qualification": r"المؤهل|الشهاده|الدرجه العلميه|qualification|degree",
+    "university": r"الجامعه|university",
+    "grad_year": r"سنه التخرج|graduation year",
+    "residence": r"الاقامه|المحافظه|السكن|residence|governorate",
+    "address": r"العنوان|address",
     "full_name": r"الاسم|full\s*name|^name$|your name",
 }
-ORDER = ["national_id", "birth_date", "gender", "qualification", "phone", "email", "institution", "school", "residence", "subject", "full_name"]
+ORDER = list(RULES)
 _NORM = str.maketrans({"أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه"})
 
 
