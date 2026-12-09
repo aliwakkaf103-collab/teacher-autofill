@@ -2,7 +2,7 @@
 register profile -> send form link -> preview -> confirm -> submit -> receipt."""
 from __future__ import annotations
 import re
-from . import enketo, gforms, kobo, matcher, prefill, profile as prof_mod
+from . import enketo, gforms, kobo, matcher, prefill, webforms, profile as prof_mod
 from .vault import Vault
 
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
@@ -87,11 +87,13 @@ class Bot:
             return "ما عندك ملف محفوظ بعد. اكتب «تسجيل» لتدخل بياناتك أولاً، وبعدها أرسل رابط النموذج."
         return "أرسل رابط نموذج (Google أو Kobo أو Enketo)، أو اكتب «ملفي» لعرض بياناتك."
 
-    def _preview(self, uid: int, url: str) -> str:
+    def _preview(self, uid: int, url: str, _form=None) -> str:
         prof = self.v.get(uid)
         if not prof:
             return "سجّل بياناتك أولاً: اكتب «تسجيل»."
-        if enketo.matches(url):
+        if _form is not None:
+            form = _form
+        elif enketo.matches(url):
             try:
                 form_html, model_xml, final = enketo.fetch_form(self.http, url)
                 form = enketo.parse_form(form_html, model_xml, final)
@@ -103,6 +105,8 @@ class Bot:
                 form = kobo.parse_form(xml, final)
             except Exception:
                 return "تعذّر قراءة نموذج Kobo. لن أرسل شيئاً."
+        elif not URL.search(url):  # any other site: generic HTML form
+            return self._preview_web(uid, url, prof)
         else:
             r = self.fetch(url)
             form = gforms.parse_form(r.text, str(r.url))
@@ -146,6 +150,8 @@ class Bot:
             k = matcher.key_for(fld.title, prof.get("_aliases"))
             if k and pd2.get(k) and fld.options and fld.entry_id not in answers and any(h.entry_id == fld.entry_id for h in human):
                 fix[fld.entry_id] = (k, pd2[k])
+        if getattr(form, "protection", ""):
+            return self._by_hand(form, answers, "محمي بكابتشا (تحقق إنك شخص)")
         req_human = [f for f in human if f.required or f.entry_id in fix]
         self.state[uid] = {"mode": "confirm", "form": form, "answers": answers, "human": human,
                            "queue": list(req_human), "fix": fix}
@@ -162,6 +168,31 @@ class Bot:
             lines.append("اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if form.prefill_only
                          else "اكتب «نعم» للإرسال أو «لا» للإلغاء.")
         return "\n".join(lines)
+
+    @staticmethod
+    def _by_hand(form, answers, why: str) -> str:
+        byid = {x.entry_id: x for x in form.fields}
+        vals = [f"• {byid[e].title}: {a}" for e, a in answers.items() if e in byid]
+        return (f"هذا النموذج {why}. ما بحاول أتخطى هالحماية ولا بقدر أرسله عنك. لم يُرسل شيء.\n"
+                "افتحه أنت وانسخ هالقيم من ملفك:\n" + ("\n".join(vals) if vals else "(ما في قيم جاهزة)"))
+
+    def _preview_web(self, uid: int, url: str, prof: dict) -> str:
+        spa = webforms.spa_platform(url)
+        pd = matcher.derived(prof)
+        if spa:
+            return (f"هذا نموذج {spa}: بيُرسم بالجافاسكربت وما بقدر أقرأ أسئلته من الرابط حالياً (مرحلة ثانية). لم يُرسل شيء.\n"
+                    "افتحه أنت. اكتب «ملفي» لتنسخ بياناتك.")
+        try:
+            r = self.fetch(url)
+            form = webforms.parse_html_form(r.text, str(r.url))
+        except Exception:
+            return "تعذّر فتح هالرابط أو قراءته. لم يُرسل شيء."
+        if form.login_required:
+            return self._by_hand(form, matcher.plan(form.fields, prof)[0], "بيطلب تسجيل دخول بحسابك")
+        if not form.fields:
+            return f"ما لقيت نموذج عادي بهالصفحة ({form.platform}). لم يُرسل شيء."
+        self._web_form = None
+        return self._preview(uid, url, _form=form)
 
     def admin_ingest(self, uid: int, caption: str, html: str) -> str:
         """Admin supplies the signed-in page HTML for a gated form (caption/text must contain its URL)."""
@@ -385,6 +416,8 @@ class Bot:
         try:
             if isinstance(form, kobo.KoboForm):
                 ok = kobo.submit(self.http, form, st["answers"], allow_real=True)  # only after explicit نعم
+            elif isinstance(form, webforms.WebForm):
+                ok = webforms.submit(self.http, form, st["answers"])  # refuses captcha/login forms itself
             else:
                 ok = gforms.submit(self.http, form, st["answers"])
         except Exception:

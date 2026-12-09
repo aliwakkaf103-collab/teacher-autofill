@@ -1,0 +1,12 @@
+<html><head><title>بوابة المعلمين</title></head><body><h1>طلب نقل</h1>
+<form action="/submit" method="post">
+<input type="hidden" name="csrf" value="tok123">
+<label for="n">الاسم الثلاثي *</label><input id="n" name="full_name" required>
+<label for="p">رقم الهاتف</label><input id="p" name="phone" type="tel">
+<label for="g">المحافظة</label><select id="g" name="gov"><option value="">اختر</option><option value="11">حمص</option><option value="12">دمشق</option></select>
+<fieldset>الجنس
+<label><input type="radio" name="sex" value="m"> ذكر</label><label><input type="radio" name="sex" value="f"> أنثى</label></fieldset>
+<label for="d">تاريخ الميلاد</label><input id="d" name="dob" type="date">
+<label for="nt">ملاحظات</label><textarea id="nt" name="notes"></textarea>
+<div class="g-recaptcha" data-sitekey="x"></div><input type="submit"></form>
+<form action="/search"><input name="q"></form></body></html>

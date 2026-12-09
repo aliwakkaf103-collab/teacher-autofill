@@ -32,7 +32,7 @@ def _is_submitter(call: ast.Call) -> str:
 
 def test_static_only_Bot__submit_can_call_a_submitter():
     for path in SRC.glob("*.py"):
-        if path.name in ("gforms.py", "kobo.py", "enketo.py", "telegram.py"):
+        if path.name in ("gforms.py", "kobo.py", "enketo.py", "telegram.py", "webforms.py"):
             continue  # the submit implementations themselves, and the runner's Telegram API calls
         tree = ast.parse(path.read_text())
         for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
