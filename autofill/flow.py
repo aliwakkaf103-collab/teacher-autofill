@@ -75,8 +75,11 @@ class Bot:
         else:
             r = self.fetch(url)
             form = gforms.parse_form(r.text, str(r.url))
-        if form.login_required or not form.fields:
-            return "هذا النموذج يتطلب تسجيل دخول أو غير مدعوم حالياً. لن أرسل شيئاً."
+        if form.login_required:
+            return ("هذا النموذج مقفل: يطلب تسجيل الدخول بحساب Google، وما بقدر أفتحه أو أعبّيه بدون حسابك. لم يُرسل شيء.\n"
+                    "افتحه أنت وانسخ بياناتك من هنا:\n" + "\n".join(f"{k}: {v}" for k, v in prof.items()))
+        if not form.fields:
+            return "ما قدرت أقرأ أي أسئلة من هذا النموذج (شكله غير مدعوم حالياً). لم يُرسل شيء."
         if form.multi_page:
             return "النموذج متعدد الصفحات، غير مدعوم في هذه النسخة."
         answers, human, missing = matcher.plan(form.fields, prof)
