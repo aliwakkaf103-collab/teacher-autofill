@@ -83,6 +83,10 @@ def run(bot, http, api, tok, admins, offset_path=None, sleep=time.sleep, max_pol
                 handle(u)
             except Exception as e:  # a failing update (or a failed reply) must not kill the loop
                 _log(f"update {u.get('update_id')} failed: {type(e).__name__}")
+                try:  # never leave the teacher in silence
+                    say(u["message"]["chat"]["id"], "صار خطأ مؤقت عندي. جرّب مرة ثانية بعد شوي. لم يُرسل شيء.")
+                except Exception:
+                    pass
             off = u["update_id"] + 1
             if offset_path:
                 _save_offset(offset_path, off)

@@ -2,7 +2,7 @@
 Telegram ids are hashed on disk. delete() erases the record."""
 from __future__ import annotations
 import json, os, hashlib
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
 
 
 class Vault:
@@ -31,7 +31,12 @@ class Vault:
 
     def get(self, telegram_id: int) -> dict:
         tok = self._load().get(self.uid(telegram_id))
-        return json.loads(self.f.decrypt(tok.encode())) if tok else {}
+        if not tok:
+            return {}
+        try:
+            return json.loads(self.f.decrypt(tok.encode()))
+        except (InvalidToken, ValueError):  # key rotated or record damaged: unreadable == no profile (overwritten on next save)
+            return {}
 
     def put(self, telegram_id: int, profile: dict):
         d = self._load()

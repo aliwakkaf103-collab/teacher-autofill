@@ -8,6 +8,7 @@ from .vault import Vault
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
 KOBO_URL = re.compile(r"https?://\S+")
 YES = {"نعم", "ارسل", "أرسل", "yes"}  # explicit only: casual acks like «تمام»/«ok» must never submit
+NO_PROFILE = "ما عندك ملف محفوظ بعد، فما في شي لعرضه أو تعديله.\nاكتب «تسجيل» لتدخل بياناتك (أسئلة قصيرة، وتقدر تتخطى)."
 NO = {"لا", "الغاء", "إلغاء", "no", "cancel"}
 
 
@@ -42,11 +43,11 @@ class Bot:
             return self._start_reg(uid)
         if t == "ملفي":
             cur = self.v.get(uid)
-            return (prof_mod.summary(cur) + "\n\nللتغيير اكتب «تعديل».") if cur else "ما عندك ملف. اكتب «تسجيل»."
+            return (prof_mod.summary(cur) + "\n\nللتغيير اكتب «تعديل».") if cur else NO_PROFILE
         if t == "تعديل":
             cur = self.v.get(uid)
             if not cur:
-                return "ما عندك ملف. اكتب «تسجيل»."
+                return NO_PROFILE
             self.state[uid] = {"mode": "pick", "p": dict(cur), "saved": True}
             return self._pick_list()
         st = self.state.get(uid)
@@ -82,7 +83,9 @@ class Bot:
         m = URL.search(t) or KOBO_URL.search(t)
         if m:
             return self._preview(uid, m.group(0))
-        return "أرسل رابط نموذج Google، أو اكتب «تسجيل» لإدخال بياناتك."
+        if not self.v.get(uid):
+            return "ما عندك ملف محفوظ بعد. اكتب «تسجيل» لتدخل بياناتك أولاً، وبعدها أرسل رابط النموذج."
+        return "أرسل رابط نموذج (Google أو Kobo أو Enketo)، أو اكتب «ملفي» لعرض بياناتك."
 
     def _preview(self, uid: int, url: str) -> str:
         prof = self.v.get(uid)
