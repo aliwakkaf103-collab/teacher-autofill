@@ -90,8 +90,16 @@ def _first(root, name):
     return None
 
 
+_TAGS = re.compile(r"<[^>]+>")
+
+
+def _clean(s: str) -> str:
+    """itext labels often embed markup (<h1>..</h1>, <br>); keep the words."""
+    return re.sub(r"\s+", " ", _TAGS.sub(" ", s)).strip()
+
+
 def _text(el) -> str:
-    return "".join(el.itertext()).strip() if el is not None else ""
+    return _clean("".join(el.itertext())) if el is not None else ""
 
 
 def _label_of(control, resolve) -> str:
