@@ -117,6 +117,11 @@ class _Handler(BaseHTTPRequestHandler):
             xml = (DATA / "kobo_form.xml").read_text().replace(
                 "%%SUBMISSION_URL%%", self.base + "/kobo/submission")
             return self._send(200, xml, "text/xml; charset=utf-8")
+        if re.fullmatch(r"/x/[A-Za-z0-9]+", u.path):
+            return self._send(200, '<!DOCTYPE html><html><head><title>Enketo Express for KoboToolbox</title></head>'
+                                   '<body><div class="main-loader"></div>'
+                                   '<script type="module" src="/x/js/build/enketo-webform.js"></script>'
+                                   '</body></html>')
         return self._send(404, "fixture: not found", "text/plain; charset=utf-8")
 
     def do_POST(self):
@@ -138,6 +143,26 @@ class _Handler(BaseHTTPRequestHandler):
                 rec[name] = {"filename": fname, "content_type": pctype,
                              "text": payload.decode("utf-8", "replace")}
             self._record("kobo", rec)
+            resp = ('<?xml version="1.0" encoding="UTF-8"?>'
+                    '<OpenRosaResponse xmlns="http://openrosa.org/http/response">'
+                    "<message>تم الاستلام</message></OpenRosaResponse>")
+            return self._send(201, resp, "text/xml; charset=utf-8")
+        if re.fullmatch(r"/transform/xform/[A-Za-z0-9]+", u.path):
+            payload = {
+                "form": (DATA / "enketo_form.html").read_text(),
+                "model": (DATA / "enketo_model.xml").read_text(),
+                "languageMap": {"Arabic (ar)": "ar", "English (en)": "en"},
+                "transformerVersionMatchesCurrent": True,
+            }
+            return self._send(200, json.dumps(payload, ensure_ascii=False),
+                              "application/json; charset=utf-8")
+        if re.fullmatch(r"/submission/[A-Za-z0-9]+", u.path):
+            parts = _parse_multipart(body, ctype)
+            rec = {}
+            for name, (fname, pctype, payload_) in parts.items():
+                rec[name] = {"filename": fname, "content_type": pctype,
+                             "text": payload_.decode("utf-8", "replace")}
+            self._record("enketo", rec)
             resp = ('<?xml version="1.0" encoding="UTF-8"?>'
                     '<OpenRosaResponse xmlns="http://openrosa.org/http/response">'
                     "<message>تم الاستلام</message></OpenRosaResponse>")
@@ -176,6 +201,10 @@ class FixtureServer:
     @property
     def kobo_formlist_url(self) -> str:
         return f"{self.base}/kobo/demo/formList"
+
+    @property
+    def enketo_url(self) -> str:
+        return f"{self.base}/x/FxT3sT1d"
 
     def of_kind(self, kind: str) -> list[dict]:
         return [r for r in self.records if r["kind"] == kind]

@@ -10,4 +10,4 @@ submitted without an explicit "نعم", and nothing is sent while required conte
 
 Layout: autofill/gforms.py (parse + submit), matcher.py (title -> profile key), vault.py, flow.py (chat state machine), telegram.py (runner).
 Run: BOT_TOKEN=... VAULT_KEY=... python -m autofill.telegram   (key from Vault.new_key())
-Supports: public Google Forms, KoboToolbox/Enketo (autofill/kobo.py). Phase 2: multi-page, sign-in forms, ministry portal.
+Supports: public Google Forms, KoboToolbox/Enketo (autofill/kobo.py, enketo.py). Phase 2: multi-page, sign-in forms, ministry portal.

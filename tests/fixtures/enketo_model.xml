@@ -1,0 +1,17 @@
+<model odk:xforms-version="1.0.0" xmlns:odk="http://www.opendatakit.org/xforms">
+  <instance>
+    <data id="teacher_registration" version="2026120901" xmlns:jr="http://openrosa.org/javarosa" xmlns:orx="http://openrosa.org/xforms">
+      <full_name/>
+      <phone/>
+      <birth_date/>
+      <governorate/>
+      <school/>
+      <education/>
+      <languages/>
+      <motivation/>
+      <meta>
+        <instanceID/>
+      </meta>
+    </data>
+  </instance>
+</model>

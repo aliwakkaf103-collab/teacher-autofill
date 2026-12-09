@@ -2,7 +2,7 @@
 register profile -> send form link -> preview -> confirm -> submit -> receipt."""
 from __future__ import annotations
 import re
-from . import gforms, kobo, matcher
+from . import enketo, gforms, kobo, matcher
 from .vault import Vault
 
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
@@ -60,7 +60,13 @@ class Bot:
         prof = self.v.get(uid)
         if not prof:
             return "سجّل بياناتك أولاً: اكتب «تسجيل»."
-        if kobo.matches(url):
+        if enketo.matches(url):
+            try:
+                form_html, model_xml, final = enketo.fetch_form(self.http, url)
+                form = enketo.parse_form(form_html, model_xml, final)
+            except Exception:
+                return "تعذّر قراءة نموذج Enketo. لن أرسل شيئاً."
+        elif kobo.matches(url):
             try:
                 xml, final = kobo.fetch_form(self.http, url)
                 form = kobo.parse_form(xml, final)

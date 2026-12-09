@@ -1,0 +1,89 @@
+<form autocomplete="off" class="or clearfix theme-kobo" data-form-id="teacher_registration" dir="ltr" novalidate>
+  <section class="form-logo"></section>
+  <h3 dir="auto" id="form-title">استمارة تسجيل المعلمين</h3>
+  <select data-default-lang="ar" id="form-languages" style="display: none">
+    <option data-dir="rtl" value="ar">Arabic</option>
+    <option data-dir="ltr" value="en">English</option>
+  </select>
+
+  <label class="question non-select">
+    <span class="question-label active" data-itext-id="/data/full_name:label" lang="ar">الاسم الثلاثي</span>
+    <span class="question-label" data-itext-id="/data/full_name:label" lang="en">Full name</span>
+    <span class="required">*</span>
+    <input data-required="true()" data-type-xml="string" name="/data/full_name" type="text" />
+    <span class="or-required-msg active" lang="ar">هذا الحقل مطلوب</span>
+  </label>
+
+  <label class="question non-select">
+    <span class="question-label active" data-itext-id="/data/phone:label" lang="ar">رقم الهاتف</span>
+    <span class="question-label" data-itext-id="/data/phone:label" lang="en">Phone number</span>
+    <span class="required">*</span>
+    <input data-required="true()" data-type-xml="string" name="/data/phone" type="tel" />
+  </label>
+
+  <label class="question non-select">
+    <span class="question-label active" data-itext-id="/data/birth_date:label" lang="ar">تاريخ الميلاد</span>
+    <span class="question-label" data-itext-id="/data/birth_date:label" lang="en">Date of birth</span>
+    <input data-type-xml="date" name="/data/birth_date" type="date" />
+  </label>
+
+  <fieldset class="question simple-select">
+    <fieldset>
+      <legend>
+        <span class="question-label active" data-itext-id="/data/governorate:label" lang="ar">المحافظة</span>
+        <span class="question-label" data-itext-id="/data/governorate:label" lang="en">Governorate</span>
+        <span class="required">*</span>
+      </legend>
+      <div class="option-wrapper">
+        <label><input data-name="/data/governorate" data-required="true()" data-type-xml="string" name="/data/governorate" type="radio" value="homs" /><span class="option-label active" lang="ar">حمص</span><span class="option-label" lang="en">Homs</span></label>
+        <label><input data-name="/data/governorate" data-required="true()" data-type-xml="string" name="/data/governorate" type="radio" value="hama" /><span class="option-label active" lang="ar">حماة</span><span class="option-label" lang="en">Hama</span></label>
+        <label><input data-name="/data/governorate" data-required="true()" data-type-xml="string" name="/data/governorate" type="radio" value="damascus" /><span class="option-label active" lang="ar">دمشق</span><span class="option-label" lang="en">Damascus</span></label>
+        <label><input data-name="/data/governorate" data-required="true()" data-type-xml="string" name="/data/governorate" type="radio" value="aleppo" /><span class="option-label active" lang="ar">حلب</span><span class="option-label" lang="en">Aleppo</span></label>
+      </div>
+    </fieldset>
+  </fieldset>
+
+  <label class="question non-select">
+    <span class="question-label active" data-itext-id="/data/school:label" lang="ar">اسم المدرسة</span>
+    <span class="question-label" data-itext-id="/data/school:label" lang="en">School name</span>
+    <input data-type-xml="string" name="/data/school" type="text" />
+  </label>
+
+  <label class="question or-appearance-minimal">
+    <span class="question-label active" data-itext-id="/data/education:label" lang="ar">المؤهل العلمي</span>
+    <span class="question-label" data-itext-id="/data/education:label" lang="en">Qualification</span>
+    <select data-type-xml="string" name="/data/education">
+      <option value="">...</option>
+      <option value="institute">معهد متوسط</option>
+      <option value="bachelor">إجازة جامعية</option>
+      <option value="postgrad">دراسات عليا</option>
+    </select>
+  </label>
+
+  <fieldset class="question simple-select">
+    <fieldset>
+      <legend>
+        <span class="question-label active" data-itext-id="/data/languages:label" lang="ar">لغات التدريس</span>
+        <span class="question-label" data-itext-id="/data/languages:label" lang="en">Teaching languages</span>
+      </legend>
+      <div class="option-wrapper">
+        <label><input data-name="/data/languages" data-type-xml="string" name="/data/languages" type="checkbox" value="ar" /><span class="option-label active" lang="ar">عربي</span><span class="option-label" lang="en">Arabic</span></label>
+        <label><input data-name="/data/languages" data-type-xml="string" name="/data/languages" type="checkbox" value="en" /><span class="option-label active" lang="ar">إنكليزي</span><span class="option-label" lang="en">English</span></label>
+        <label><input data-name="/data/languages" data-type-xml="string" name="/data/languages" type="checkbox" value="fr" /><span class="option-label active" lang="ar">فرنسي</span><span class="option-label" lang="en">French</span></label>
+      </div>
+    </fieldset>
+  </fieldset>
+
+  <label class="question non-select">
+    <span class="question-label active" data-itext-id="/data/motivation:label" lang="ar">لماذا ترغب بالانضمام إلى برنامج التدريب؟</span>
+    <span class="question-label" data-itext-id="/data/motivation:label" lang="en">Why do you want to join the training program?</span>
+    <span class="required">*</span>
+    <textarea data-required="true()" data-type-xml="string" name="/data/motivation"></textarea>
+  </label>
+
+  <fieldset id="or-preload-items" style="display: none">
+    <label class="calculation non-select">
+      <input data-preload="uid" data-preload-params="" data-type-xml="string" name="/data/meta/instanceID" type="hidden" />
+    </label>
+  </fieldset>
+</form>

@@ -23,6 +23,9 @@ network traffic**. Nothing here ever contacts a real form.
 | `POST /google/forms/d/e/<id>/formResponse` | Google submit (records fields, returns the confirmation page) |
 | `GET /kobo/<user>/formList` | OpenRosa formList (points at form.xml) |
 | `GET /kobo/<user>/forms/1/form.xml` | XForm download |
+| `GET /x/<id>` | Enketo webform JS shell |
+| `POST /transform/xform/<id>` | Enketo form load (returns `{form, model}` JSON) |
+| `POST /submission/<id>` | Enketo OpenRosa submission (records `xml_submission_file`, returns 201) |
 | `HEAD/POST /kobo/submission` | OpenRosa submission (records `xml_submission_file`, returns 201) |
 | `GET /__records` / `/__reset` | test introspection |
 

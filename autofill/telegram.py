@@ -1,4 +1,4 @@
-"""Thin Telegram long-poll runner. Env: BOT_TOKEN, VAULT_KEY, VAULT_PATH."""
+"""Thin Telegram long-poll runner. Env: BOT_TOKEN or BOT_TOKEN_FILE, VAULT_KEY, VAULT_PATH."""
 import os
 import httpx
 from .flow import Bot
@@ -6,7 +6,11 @@ from .vault import Vault
 
 
 def main():
-    api = f"https://api.telegram.org/bot{os.environ['BOT_TOKEN']}"
+    tok = os.environ.get("BOT_TOKEN")
+    if not tok and os.environ.get("BOT_TOKEN_FILE"):
+        with open(os.environ["BOT_TOKEN_FILE"]) as fh:
+            tok = fh.read().strip()
+    api = f"https://api.telegram.org/bot{tok}"
     http = httpx.Client(timeout=30)
     bot = Bot(Vault(os.environ.get("VAULT_PATH", "vault.json"), os.environ["VAULT_KEY"]), http)
     off = 0
