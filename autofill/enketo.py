@@ -85,6 +85,10 @@ class _Q:
         self.control = None     # (tag, attrs) for input/select/textarea
         self.options = []       # [{"value": str, "labels": [(lang, text, active)]}]
         self.repeat = False
+        self.itemset = ""       # instance id of an itemset select, e.g. "l_gender"
+        self.items_path = ""
+        self.item_labels = []   # [(itext_id, lang, text, active)] for itemset options
+        self._capid = ""
         self._cap = None        # ("label", lang, active) while capturing label text
         self._capbuf = []
 
@@ -119,11 +123,18 @@ class _Parser(HTMLParser):
             if tag == "span" and "question-label" in cls.split():
                 self._q._cap = ("label", a.get("lang", ""), "active" in cls.split())
                 self._q._capbuf = []
+            elif tag == "span" and "option-label" in cls.split() and self._q.itemset:
+                self._q._cap = ("itemopt", a.get("lang", ""), "active" in cls.split())
+                self._q._capid = a.get("data-itext-id", "")
+                self._q._capbuf = []
             elif tag == "span" and "option-label" in cls.split() and self._q.options:
                 self._q._cap = ("option", a.get("lang", ""), "active" in cls.split())
                 self._q._capbuf = []
             elif tag == "span" and "required" in cls.split():
                 self._q.required = True
+            elif tag in ("input", "select", "textarea", "option", "label") and re.search(r"instance\('([^']+)'\)", a.get("data-items-path", "")):
+                self._q.itemset = re.search(r"instance\('([^']+)'\)", a["data-items-path"]).group(1)
+                self._q.items_path = a["data-items-path"]
             elif tag in ("input", "select", "textarea"):
                 name = a.get("name") or a.get("data-name") or ""
                 if name.startswith("/"):
@@ -180,7 +191,9 @@ class _Parser(HTMLParser):
             return
         kind, lang, active = q._cap
         text = kobo._clean(" ".join(q._capbuf))
-        if kind == "label":
+        if kind == "itemopt":
+            q.item_labels.append((q._capid, lang, text, active))
+        elif kind == "label":
             q.labels.append((lang, text, active))
         elif q.options:
             q.options[-1]["labels"].append((lang, text, active))
@@ -213,13 +226,25 @@ def parse_form(form_html: str, model_xml: str, form_url: str = "") -> KoboForm:
     p.close()
 
     instance_xml = ""
+    itemsets: dict = {}   # instance id -> {itextId: value}
     try:
         model = ET.fromstring(model_xml.strip())
+        for inst in model:
+            if kobo._local(inst.tag) == "instance" and inst.get("id"):
+                m_ = {}
+                for item in inst.iter():
+                    if kobo._local(item.tag) == "item":
+                        kids = {kobo._local(c.tag): (c.text or "") for c in item}
+                        if kids.get("itextId"):
+                            m_[kids["itextId"]] = (kids.get("name", ""), {k: v for k, v in kids.items() if k not in ("itextId", "name")})
+                itemsets[inst.get("id")] = m_
         for inst in model:
             if kobo._local(inst.tag) == "instance" and not inst.get("id") and len(inst):
                 data_root = inst[0]
                 for el in data_root.iter():
                     el.tag = kobo._local(el.tag)
+                    for k in [k for k in el.attrib if k.lower().endswith("template")]:
+                        del el.attrib[k]  # a submitted record is not a repeat template
                 instance_xml = ET.tostring(data_root, encoding="unicode")
                 break
     except ET.ParseError:
@@ -231,6 +256,7 @@ def parse_form(form_html: str, model_xml: str, form_url: str = "") -> KoboForm:
                     instance_xml=instance_xml, submission_url=submission_url)
 
     eidn = 0
+    cascades: list = []
     for q in p.questions:
         if q.control is None:
             continue
@@ -244,11 +270,28 @@ def parse_form(form_html: str, model_xml: str, form_url: str = "") -> KoboForm:
                     gkind = "date"
         else:
             gkind = _CTRL_KIND.get(kind, kind)  # radio/checkbox/dropdown/paragraph
-        if q.repeat:
-            gkind = "repeat"
+        if q.itemset and gkind == "dropdown" or (q.itemset and kind in ("radio", "checkbox")):
+            pass
         ref = attrs.get("name") or attrs.get("data-name")
         label = _pick(q.labels) or ref.rsplit("/", 1)[-1]
         options, values = [], {}
+        if q.itemset:
+            byid: dict = {}
+            for iid, lang, text, active in q.item_labels:
+                byid.setdefault(iid, []).append((lang, text, active))
+            items = []
+            for iid, cands in byid.items():
+                olabel = _pick(cands)
+                if olabel:
+                    name, attrs = itemsets.get(q.itemset, {}).get(iid, (olabel, {}))
+                    options.append(olabel)
+                    values[olabel] = name
+                    items.append((olabel, name, attrs))
+            if items:
+                form.option_items[eidn + 1] = items
+                cm = re.fullmatch(r"\s*instance\('[^']+'\)/root/item\[\s*(\w+)\s*=\s*current\(\)/\.\./(\w+)\s*\]\s*", q.items_path)
+                if cm:
+                    cascades.append((eidn + 1, cm.group(1), cm.group(2)))
         for opt in q.options:
             olabel = _pick(opt["labels"]) or opt["value"]
             if not opt["value"] and olabel in ("...", ""):
@@ -257,9 +300,15 @@ def parse_form(form_html: str, model_xml: str, form_url: str = "") -> KoboForm:
             values[olabel] = opt["value"]
         eidn += 1
         form.fields.append(Field(label, gkind, eidn, q.required, options))
+        if q.repeat:
+            form.repeat_ids.add(eidn)
         form.refs[eidn] = ref
         if values:
             form.option_values[eidn] = values
+    for eid, child, parent_name in cascades:
+        parent = next((i for i, r in form.refs.items() if r.rsplit("/", 1)[-1] == parent_name), None)
+        if parent:
+            form.cascade[eid] = (child, parent)
     return form
 
 

@@ -72,6 +72,9 @@ class KoboForm(Form):
     refs: dict = field(default_factory=dict)          # entry_id -> "/data/field"
     option_values: dict = field(default_factory=dict)  # entry_id -> {label: value}
     version: str = ""
+    option_items: dict = field(default_factory=dict)  # entry_id -> [(label, value, attrs)]
+    cascade: dict = field(default_factory=dict)       # entry_id -> (child_tag, parent_entry_id)
+    repeat_ids: set = field(default_factory=set)  # entry ids inside a repeat group (one record is filled)
 
 
 def matches(url: str) -> bool:
@@ -262,10 +265,30 @@ def fetch_form(client, url: str) -> tuple[str, str]:
 _DATE_DMY = re.compile(r"^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$")
 
 
-def _norm_value(field: Field, form: KoboForm, value):
+def cascade_options(form: KoboForm, eid: int, answers: dict) -> list[tuple[str, str]]:
+    """(label, xml value) choices for a select, narrowed by its parent's answer when the form cascades."""
+    items = form.option_items.get(eid)
+    if not items:
+        return [(l, v) for l, v in form.option_values.get(eid, {}).items()]
+    if eid in form.cascade:
+        child, parent = form.cascade[eid]
+        pans = answers.get(parent)
+        pmap = form.option_values.get(parent, {})
+        pval = pmap.get(pans) if isinstance(pans, str) else None
+        if pval is None and isinstance(pans, str):
+            lab = match_option(pans, list(pmap))
+            pval = pmap.get(lab) if lab else None
+        if pval is None:
+            return []  # parent not answered yet: nothing is valid
+        return [(l, v) for l, v, a in items if a.get(child) == pval]
+    return [(l, v) for l, v, _ in items]
+
+
+def _norm_value(field: Field, form: KoboForm, value, answers=None):
     """Convert a chat/matcher answer into an XML-safe value."""
     if field.entry_id in form.option_values:
-        mapping = form.option_values[field.entry_id]
+        mapping = dict(cascade_options(form, field.entry_id, answers or {})) if field.entry_id in form.cascade \
+            else form.option_values[field.entry_id]
         vals = value if isinstance(value, list) else [value]
         out = []
         for v in vals:
@@ -295,7 +318,7 @@ def build_instance(form: KoboForm, answers: dict) -> str:
         ref = form.refs.get(eid)
         if fld is None or ref is None or fld.kind in ("upload", "ack", "repeat"):
             continue
-        by_ref[ref] = _norm_value(fld, form, value)
+        by_ref[ref] = _norm_value(fld, form, value, answers)
 
     def fill(el, path):
         here = f"{path}/{_local(el.tag)}"

@@ -2,18 +2,20 @@
 register profile -> send form link -> preview -> confirm -> submit -> receipt."""
 from __future__ import annotations
 import re
-from . import enketo, gforms, kobo, matcher, profile as prof_mod
+from . import enketo, gforms, kobo, matcher, prefill, profile as prof_mod
 from .vault import Vault
 
 URL = re.compile(r"https?://(?:forms\.gle/\S+|docs\.google\.com/forms/\S+)")
 KOBO_URL = re.compile(r"https?://\S+")
-YES = {"نعم", "اي", "أي", "تمام", "ارسل", "أرسل", "yes", "ok", "y"}
+YES = {"نعم", "ارسل", "أرسل", "yes"}  # explicit only: casual acks like «تمام»/«ok» must never submit
 NO = {"لا", "الغاء", "إلغاء", "no", "cancel"}
 
 
 class Bot:
-    def __init__(self, vault: Vault, http, fetch=None):
+    def __init__(self, vault: Vault, http, fetch=None, cache=None, admins=()):
         self.v, self.http = vault, http
+        self.cache, self.admins = cache, set(admins)
+        self.outbox: list[tuple[int, str]] = []  # (telegram id, text) the runner drains
         self.fetch = fetch or (lambda u: http.get(u, follow_redirects=True))
         self.state: dict[int, dict] = {}  # memory only; pending previews never persisted
 
@@ -49,13 +51,21 @@ class Bot:
                 self.state.pop(uid)
                 return "أُلغي. لم يُرسل شيء."
             return self._answer(uid, st, t)
+        if st and st["mode"] == "learn":
+            return self._learn_step(uid, st, t)
         if st and st["mode"] == "confirm":
+            if t == "احفظ" and st.get("cand"):
+                st["mode"] = "learn"
+                st["listed"] = False
+                return self._learn_next(st)
             if low in YES or t in YES:
                 return self._submit(uid, st)
             if t in NO or low in NO:
                 self.state.pop(uid)
                 return "أُلغي. لم يُرسل شيء."
             return "اكتب «نعم» للإرسال أو «لا» للإلغاء."
+        if uid in self.admins and "FB_PUBLIC_LOAD_DATA_" in t:
+            return self.admin_ingest(uid, t, t)
         m = URL.search(t) or KOBO_URL.search(t)
         if m:
             return self._preview(uid, m.group(0))
@@ -81,14 +91,39 @@ class Bot:
             r = self.fetch(url)
             form = gforms.parse_form(r.text, str(r.url))
         if form.login_required:
+            fid = gforms.form_id(str(r.url)) or gforms.form_id(url)
+            cached = self.cache.get(fid) if (self.cache and fid) else None
+            if cached:
+                form = cached
+            elif self.cache and fid:
+                if self.cache.add_waiter(fid, uid):
+                    for a in self.admins:
+                        self.outbox.append((a, f"نموذج مقفول جديد يحتاج قراءة (scout): https://docs.google.com/forms/d/e/{fid}/viewform"))
+                return ("هذا النموذج مقفول بتسجيل الدخول. طلبت من الإدارة قراءته مرة وحدة، وأول ما يجهز بخبرك وبجهزلك رابط معبّأ. "
+                        "لم يُرسل شيء.")
+        if form.login_required:
             return ("هذا النموذج مقفل: يطلب تسجيل الدخول بحساب Google، وما بقدر أفتحه أو أعبّيه بدون حسابك. لم يُرسل شيء.\n"
                     "افتحه أنت وانسخ بياناتك من هنا:\n" + "\n".join(f"{k}: {v}" for k, v in prof.items()))
         if not form.fields:
             return "ما قدرت أقرأ أي أسئلة من هذا النموذج (شكله غير مدعوم حالياً). لم يُرسل شيء."
-        if form.multi_page:
+        if form.multi_page and not form.prefill_only:
             return "النموذج متعدد الصفحات، غير مدعوم في هذه النسخة."
         answers, human, missing = matcher.plan(form.fields, prof)
         human = human + missing  # profile fields we don't hold are asked in chat, never sent blank
+        if isinstance(form, kobo.KoboForm) and form.cascade:  # dependent dropdowns: only valid choices for the parent answer
+            pd = matcher.derived(prof)
+            for fld in form.fields:
+                if fld.entry_id not in form.cascade:
+                    continue
+                answers.pop(fld.entry_id, None)
+                k = matcher.key_for(fld.title, prof.get("_aliases"))
+                valid = [l for l, _ in kobo.cascade_options(form, fld.entry_id, answers)]
+                m = matcher.match_option(pd.get(k), valid) if (k and pd.get(k) and valid) else None
+                human = [h for h in human if h.entry_id != fld.entry_id]
+                if m:
+                    answers[fld.entry_id] = m
+                else:
+                    human.append(fld)
         req_human = [f for f in human if f.required]
         self.state[uid] = {"mode": "confirm", "form": form, "answers": answers, "human": human,
                            "queue": list(req_human)}
@@ -100,12 +135,77 @@ class Bot:
             lines.append(f"عندي {len(req_human)} أسئلة إلزامية تحتاج جوابك أنت، سأسألك واحداً واحداً. «لا» للإلغاء.")
             lines.append(self._ask(self.state[uid]))
         else:
-            lines.append("اكتب «نعم» للإرسال أو «لا» للإلغاء.")
+            lines.append("اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if form.prefill_only
+                         else "اكتب «نعم» للإرسال أو «لا» للإلغاء.")
         return "\n".join(lines)
+
+    def admin_ingest(self, uid: int, caption: str, html: str) -> str:
+        """Admin supplies the signed-in page HTML for a gated form (caption/text must contain its URL)."""
+        if uid not in self.admins or not self.cache:
+            return "غير مسموح."
+        fid = gforms.form_id(caption)
+        if not fid:
+            return "ما لقيت رابط النموذج في الرسالة. أرسل الملف مع الرابط كتعليق."
+        form = gforms.parse_form(html, "")
+        if not form.fields:
+            return "ما قدرت أقرأ أسئلة من الملف."
+        self.cache.put(fid, form)
+        waiters = self.cache.pop_waiters(fid)
+        for w in waiters:
+            self.outbox.append((w, f"جهز النموذج «{form.title}». أرسل الرابط مرة ثانية وبجهزلك رابطاً معبّأ."))
+        return f"تمت إضافة «{form.title}» ({len(form.fields)} سؤال). أُبلغ {len(waiters)} معلم."
+
+    def admin_ingest_file(self, uid: int, caption: str, name: str, data: bytes) -> str:
+        """Admin file upload: .html, .mhtml/.mht or a PDF print."""
+        from . import ingest
+        if uid not in self.admins or not self.cache:
+            return "غير مسموح."
+        kind = ingest.kind_of(name, data)
+        if kind == "pdf":
+            try:
+                labels = ingest.pdf_to_labels(data)
+            except Exception:
+                return "ما قدرت أقرأ الـPDF. أرسل صفحة محفوظة (.mhtml) أو HTML."
+            lines = []
+            for s in labels[:80]:
+                k = matcher.key_for(s)
+                lines.append(f"- {s}" + (f"  ←  {prof_mod.LABELS[k]}" if k in prof_mod.LABELS else ""))
+            return ("قرأت عناوين الأسئلة فقط من الـPDF (بدون أرقام الحقول، تأتي لاحقاً من الـscout). لم أخزّن النموذج.\n"
+                    + "\n".join(lines))
+        html = ingest.mhtml_to_html(data) if kind == "mhtml" else data.decode("utf-8", "replace")
+        return self.admin_ingest(uid, caption, html)
+
+    def _learn_next(self, st: dict) -> str:
+        if not st["cand"]:
+            st["mode"] = "confirm"
+            return "تم. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
+        title, val = st["cand"][0]
+        out = f"السؤال: {title}\nجوابك: {val}\nلأي حقل من ملفك؟ اكتب رقمه، أو «تخطي»."
+        if not st.get("listed"):
+            st["listed"] = True
+            out += "\n" + "\n".join(f"{i + 1}) {prof_mod.LABELS[k]}" for i, (_, k, _, _) in enumerate(prof_mod.FIELDS))
+        return out
+
+    def _learn_step(self, uid: int, st: dict, t: str) -> str:
+        title, val = st["cand"][0]
+        if t not in prof_mod.SKIP:
+            d = t.translate(prof_mod.AR_DIGITS)
+            if not d.isdigit() or not 0 < int(d) <= len(prof_mod.FIELDS):
+                return "اكتب رقم الحقل أو «تخطي»."
+            _, key, _, kind = prof_mod.FIELDS[int(d) - 1]
+            ok, norm_val = prof_mod.validate(kind, val)
+            if not ok:
+                return "جوابك ما بيناسب هالحقل. اختر حقلاً آخر أو «تخطي»."
+            cur = self.v.get(uid)
+            cur[key] = norm_val
+            cur.setdefault("_aliases", {})[matcher.norm(title)] = key  # per-user learned wording
+            self.v.put(uid, cur)
+        st["cand"].pop(0)
+        return self._learn_next(st)
 
     def _start_reg(self, uid: int) -> str:
         self.state[uid] = {"mode": "reg", "i": 0, "p": {}, "saved": False}
-        return "🔒 بياناتك مشفّرة، لا تُشارك مع أي جهة، وتُحذف متى طلبت («احذف بياناتي»).\nنبدأ. أسئلة قصيرة، وأي سؤال بتقدر تكتب «تخطي».\n\n" + self._q(0)
+        return "🔒 بياناتك مشفّرة، لا تُشارك مع أي جهة، وتُحذف متى طلبت («احذف بياناتي»).\nنبدأ. أسئلة قصيرة. «تخطي» لتجاوز سؤال، «تخطي المجموعة» لتجاوز القسم كله.\n\n" + self._q(0)
 
     @staticmethod
     def _q(i: int) -> str:
@@ -143,6 +243,11 @@ class Bot:
             return prof_mod.FIELDS[st["i"]][2]
         i = st["i"]
         _, key, _, kind = prof_mod.FIELDS[i]
+        if t in prof_mod.SKIP_GROUP and mode == "reg":
+            g = prof_mod.FIELDS[i][0]
+            while st["i"] < len(prof_mod.FIELDS) and prof_mod.FIELDS[st["i"]][0] == g:
+                st["i"] += 1
+            return self._review(uid, st) if st["i"] >= len(prof_mod.FIELDS) else self._q(st["i"])
         if t in prof_mod.SKIP:
             if mode == "edit1":
                 st["p"].pop(key, None)
@@ -159,32 +264,64 @@ class Bot:
         return self._review(uid, st)
 
     @staticmethod
-    def _ask(st: dict) -> str:
+    def _opts(st: dict, f) -> list:
+        form = st["form"]
+        if isinstance(form, kobo.KoboForm) and f.entry_id in form.cascade:
+            return [l for l, _ in kobo.cascade_options(form, f.entry_id, st["answers"])]
+        return f.options
+
+    def _ask(self, st: dict) -> str:
         f = st["queue"][0]
-        if f.options:
-            return f"{f.title}\n" + "\n".join(f"{i}) {o}" for i, o in enumerate(f.options, 1)) + "\nاكتب رقم الخيار."
-        return f.title
+        opts = self._opts(st, f)
+        st.pop("pick", None)
+        if not opts:
+            return f.title
+        if len(opts) > 20:
+            return f"{f.title}\n(القائمة طويلة: اكتب اسم الخيار أو جزءاً منه)"
+        return f"{f.title}\n" + "\n".join(f"{i}) {o}" for i, o in enumerate(opts, 1)) + "\nاكتب رقم الخيار."
+
+    def _choose(self, st: dict, f, opts: list, t: str):
+        """-> (value, None) or (None, retry message)."""
+        d = t.translate(prof_mod.AR_DIGITS)
+        if st.get("pick"):
+            if d.isdigit() and 0 < int(d) <= len(st["pick"]):
+                return st["pick"][int(d) - 1], None
+            return None, "اكتب رقم الخيار.\n" + "\n".join(f"{i}) {o}" for i, o in enumerate(st["pick"], 1))
+        if len(opts) <= 20:
+            if f.kind == "checkbox":
+                picks = [opts[int(i) - 1] for i in re.findall(r"\d+", d) if 0 < int(i) <= len(opts)]
+                return (picks, None) if picks else (None, "رقم غير صحيح.\n" + self._ask(st))
+            if not d.isdigit() or not 0 < int(d) <= len(opts):
+                return None, "رقم غير صحيح.\n" + self._ask(st)
+            return opts[int(d) - 1], None
+        n = matcher.norm(t)
+        exact = [o for o in opts if matcher.norm(o) == n]
+        cands = exact or [o for o in dict.fromkeys(opts) if n and n in matcher.norm(o)]
+        if len(cands) == 1:
+            return cands[0], None
+        if not cands:
+            return None, "ما لقيت خيار بهالاسم. جرّب جزءاً آخر من الاسم."
+        if len(cands) > 10:
+            return None, "في خيارات كتير بتشبه جوابك، اكتب اسماً أدق."
+        st["pick"] = cands
+        return None, "أي واحد؟\n" + "\n".join(f"{i}) {o}" for i, o in enumerate(cands, 1))
 
     def _answer(self, uid: int, st: dict, t: str) -> str:
         f = st["queue"][0]
+        opts = self._opts(st, f)
         val = t
-        if f.options:
-            if f.kind == "checkbox":
-                idx = [x for x in re.findall(r"\d+", t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")))]
-                picks = [f.options[int(i) - 1] for i in idx if 0 < int(i) <= len(f.options)]
-                if not picks:
-                    return "رقم غير صحيح.\n" + self._ask(st)
-                val = picks
-            else:
-                d = t.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-                if not d.isdigit() or not 0 < int(d) <= len(f.options):
-                    return "رقم غير صحيح.\n" + self._ask(st)
-                val = f.options[int(d) - 1]
-        if f.kind == "date" and not f.options:
+        if opts:
+            val, err = self._choose(st, f, opts, t)
+            if err:
+                return err
+        st.pop("pick", None)
+        if f.kind == "date" and not opts:
             p = prof_mod.parse_date(t)
             if not p:
                 return "اكتب التاريخ هكذا: 1990/5/20\n" + self._ask(st)
             val = "%04d-%02d-%02d" % p
+        if isinstance(val, str) and not matcher.key_for(f.title, (self.v.get(uid) or {}).get("_aliases")):
+            st.setdefault("cand", []).append((f.title, val))
         st["answers"][f.entry_id] = val
         st["human"] = [h for h in st["human"] if h.entry_id != f.entry_id]
         st["queue"].pop(0)
@@ -193,13 +330,23 @@ class Bot:
         st["mode"] = "confirm"
         byid = {x.entry_id: x for x in st["form"].fields}
         lines = ["الملخص النهائي:"] + [f"• {byid[e].title}: {a}" for e, a in st["answers"].items()]
-        return "\n".join(lines + ["اكتب «نعم» للإرسال أو «لا» للإلغاء."])
+        tail = ["اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if st["form"].prefill_only
+                else "اكتب «نعم» للإرسال أو «لا» للإلغاء."]
+        if st.get("cand"):
+            tail.insert(0, "إذا في جواب من هدول بدك أحفظو بملفك لمرات قادمة اكتب «احفظ».")
+        return "\n".join(lines + tail)
 
     def _submit(self, uid: int, st: dict) -> str:
         if any(f.required for f in st["human"]):
             return "في أسئلة إلزامية تحتاج جوابك، لا يمكن الإرسال بعد."
         self.state.pop(uid)
         form = st["form"]
+        if form.prefill_only:  # sign-in form: never POST, hand the teacher a prefilled link
+            try:
+                link = prefill.build_link(form.form_id, form, st["answers"])
+            except ValueError:
+                return "الرابط المعبّأ طويل جداً لهذا النموذج، عبّيه يدوياً من ملفك (اكتب «ملفي»)."
+            return "افتح الرابط من موبايلك (وأنت مسجّل بحساب Google)، راجع الإجابات، واضغط إرسال بنفسك:\n" + link
         try:
             if isinstance(form, kobo.KoboForm):
                 ok = kobo.submit(self.http, form, st["answers"], allow_real=True)  # only after explicit نعم

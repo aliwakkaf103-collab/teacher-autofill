@@ -9,8 +9,9 @@ def _bot(tmp_path):
 
 
 def test_schema_and_matcher_share_keys():
-    assert set(profile.KEYS) == set(matcher.RULES)
-    assert len(profile.KEYS) == len(set(profile.KEYS)) >= 20
+    from autofill.aliases import ALIASES
+    assert set(profile.KEYS) == set(ALIASES)
+    assert len(profile.KEYS) == len(set(profile.KEYS)) >= 80
 
 
 def test_matcher_new_fields():

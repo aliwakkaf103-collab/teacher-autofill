@@ -25,6 +25,16 @@ class Form:
     fbzx: str = ""
     multi_page: bool = False
     login_required: bool = False
+    prefill_only: bool = False  # sign-in form served from the structure cache: we only build a link
+    form_id: str = ""
+
+
+_ID = re.compile(r"/forms/d/(?:e/)?([A-Za-z0-9_-]{15,})")
+
+
+def form_id(url: str) -> str:
+    m = _ID.search(url or "")
+    return m.group(1) if m else ""
 
 
 def _extract_json(html: str):
