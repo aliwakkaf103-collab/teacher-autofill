@@ -465,6 +465,11 @@ class Bot:
             except ValueError:
                 return "الرابط المعبّأ طويل جداً لهذا النموذج، عبّيه يدوياً من ملفك (اكتب «ملفي»)."
             return "افتح الرابط من موبايلك (وأنت مسجّل بحساب Google)، راجع الإجابات، واضغط إرسال بنفسك:\n" + link
+        if isinstance(form, kobo.KoboForm) and getattr(form, "view_url", ""):  # Enketo: never POST, teacher presses Submit himself
+            try:
+                return "افتح الرابط من موبايلك، راجع كل الأجوبة، واضغط إرسال بنفسك (أنا ما بحط شي عنك):\n" + prefill.build_enketo_link(form, st["answers"])
+            except ValueError:
+                return "الرابط المعبّأ طويل جداً لهذا النموذج. عبّيه يدوياً من ملفك (اكتب «ملفي»)."
         try:
             if isinstance(form, kobo.KoboForm):
                 ok = kobo.submit(self.http, form, st["answers"], allow_real=True)  # only after explicit نعم

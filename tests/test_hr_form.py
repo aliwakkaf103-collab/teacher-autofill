@@ -88,6 +88,8 @@ def test_chat_flow_never_posts_before_confirm_and_posts_once_after(tmp_path):
             else:
                 b.handle(1, "5")
         assert b.state[1]["mode"] == "confirm" and posts == []
-        assert "✅" in b.handle(1, "نعم") and len(posts) == 1
+        out = b.handle(1, "نعم")   # Enketo forms: the bot hands over a prefilled link, the teacher presses Submit
+        assert "d%5B/" in out and out.count("https://") == 1 and posts == []
+        assert len(out) < 8000
     finally:
         fl.enketo.fetch_form = orig

@@ -254,6 +254,7 @@ def parse_form(form_html: str, model_xml: str, form_url: str = "") -> KoboForm:
     submission_url = f"{_base(form_url)}/submission/{eid}" if eid else ""
     form = KoboForm(kobo._clean(p.title), submission_url or form_url, [],
                     instance_xml=instance_xml, submission_url=submission_url)
+    form.view_url = form_url if eid else ""
 
     eidn = 0
     cascades: list = []

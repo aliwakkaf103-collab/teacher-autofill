@@ -62,3 +62,4 @@ def test_view_and_delete_saved(tmp_path, monkeypatch):
     assert "عدد الصفوف" in b.handle(5, "محفوظاتي")
     assert "تم مسح" in b.handle(5, "امسح المحفوظات")
     assert "_saved" not in b.v.get(5)
+

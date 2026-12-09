@@ -74,6 +74,7 @@ class KoboForm(Form):
     version: str = ""
     option_items: dict = field(default_factory=dict)  # entry_id -> [(label, value, attrs)]
     cascade: dict = field(default_factory=dict)       # entry_id -> (child_tag, parent_entry_id)
+    view_url: str = ""  # the public web-form URL the teacher opens (Enketo)
     repeat_ids: set = field(default_factory=set)  # entry ids inside a repeat group (one record is filled)
 
 
