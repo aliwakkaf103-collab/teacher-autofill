@@ -93,3 +93,27 @@ def test_flow_js_platform_is_honest(tmp_path):
     b = bot(tmp_path, "<html></html>", calls)
     out = b.handle(5, "https://forms.office.com/r/abc123")
     assert "Microsoft Forms" in out and calls == []
+
+
+JOTFORM = '''<form action="/submit/1" method="post">
+<li id="id_4"><span class="form-label" id="label_4">Email</span>
+<input type="email" name="q4_email" id="input_4" aria-labelledby="sublabel_4"><label class="form-sub-label" for="x" id="sublabel_4">example@example.com</label></li>
+<li id="id_61"><span class="form-label" id="label_61"> Gender<span class="form-required">*</span> </span>
+<div role="radiogroup" aria-labelledby="label_61"><input type="radio" id="r0" name="q61" aria-labelledby="l0" value="Male"><label id="l0" for="r0">Male</label>
+<input type="radio" id="r1" name="q61" value="Female"><label for="r1">Female</label></div></li>
+<li class="hide"><label for="comment">Do Not Fill This Out</label><textarea name="comment" id="comment"></textarea></li>
+<li style="display: none"><input name="hp" type="text"></li>
+</form>'''
+
+
+def test_aria_labelledby_question_titles_and_honeypots_skipped():
+    f = webforms.parse_html_form(JOTFORM, "https://form.jotform.com/1")
+    assert [x.title for x in f.fields] == ["Email", "Gender"]
+    assert f.fields[1].options == ["Male", "Female"] and f.fields[1].required is False
+    assert "comment" not in f.names.values() and "hp" not in f.names.values()
+
+
+def test_google_not_found_page_is_not_reported_as_signin(tmp_path):
+    b = bot(tmp_path, "<html><title>Page Not Found</title></html>", [])
+    out = b.handle(5, "https://docs.google.com/forms/d/e/1FAIpQLScEhqEHCO8ffX4O0f6BEcs2wAgoGHLG3cNS54_LKX_xcf2npA/viewform")
+    assert "مو موجود" in out and "تسجيل" not in out.split("لم يُرسل")[0].replace("مو موجود", "")

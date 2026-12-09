@@ -58,6 +58,16 @@ def detect(url: str, html: str = "") -> str:
     return "unknown"
 
 
+VOID = {"input", "br", "hr", "img", "meta", "link", "area", "base", "col", "embed", "source", "track", "wbr"}
+
+
+def _is_hidden(a: dict) -> bool:
+    cls = (a.get("class") or "").lower().split()
+    st = (a.get("style") or "").replace(" ", "").lower()
+    return ("hidden" in a or "display:none" in st or "visibility:hidden" in st
+            or any(c in ("hide", "hidden", "d-none", "honeypot", "sr-only-honeypot") for c in cls))
+
+
 class _P(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -66,10 +76,22 @@ class _P(HTMLParser):
         self._sel, self._opt, self._ta = None, None, None
         self.h1 = ""
         self._h1 = False
-        self._last_text = ""  # last visible text outside a <label>: the question above a radio/checkbox group
+        self._last_text = ""   # last visible text outside a <label>: the question above a radio/checkbox group
+        self.id_text: dict = {}   # element id -> its text (aria-labelledby targets: Jotform spans, sub-labels)
+        self._stack: list = []    # open elements: (tag, id, hidden, attrs)
+        self._question = ""       # last "form-label"/legend text: the question the next controls belong to
+        self._q_buf = None
+
+    def _hidden_now(self):
+        return any(h for _, _, h, _ in self._stack)
 
     def handle_starttag(self, tag, a):
         a = dict(a)
+        if tag not in VOID:
+            self._stack.append((tag, a.get("id"), _is_hidden(a), a))
+            cls = (a.get("class") or "").lower()
+            if (tag == "legend" or ("form-label" in cls and "sub-label" not in cls)) and not self._hidden_now():
+                self._q_buf = (len(self._stack), [])
         if tag == "title":
             self._in_title = True
         elif tag == "h1" and not self.h1:
@@ -81,20 +103,32 @@ class _P(HTMLParser):
             self._label, self._label_txt, self._label_open = a.get("for"), [], True
         elif self.cur is None:
             return
-        elif tag == "input":
-            c = dict(a, _tag="input", _label_ref=self._label_txt if self._label_open else [], _prev=self._last_text)  # wrapping label text
+        elif tag in ("input", "textarea", "select"):
+            lab_ids = (a.get("aria-labelledby") or "").split()
+            anc = next((x[3].get("aria-labelledby") for x in reversed(self._stack) if x[3].get("role") in ("radiogroup", "group") and x[3].get("aria-labelledby")), "")
+            c = dict(a, _tag=tag, _label_ref=self._label_txt if self._label_open else [], _prev=self._last_text,
+                     _q=self._question, _lab_ids=lab_ids, _anc_ids=(anc or "").split(), _hidden=self._hidden_now())
+            if tag == "select":
+                c["options"] = []
+                self._sel = c
+            elif tag == "textarea":
+                self._ta = c
             self.cur["controls"].append(c)
-        elif tag == "textarea":
-            self._ta = dict(a, _tag="textarea", _label_ref=self._label_txt if self._label_open else [])
-            self.cur["controls"].append(self._ta)
-        elif tag == "select":
-            self._sel = dict(a, _tag="select", options=[], _label_ref=self._label_txt if self._label_open else [])
-            self.cur["controls"].append(self._sel)
         elif tag == "option" and self._sel is not None:
             self._opt = {"value": a.get("value"), "text": []}
             self._sel["options"].append(self._opt)
 
     def handle_endtag(self, tag):
+        if tag not in VOID and self._stack:
+            for i in range(len(self._stack) - 1, -1, -1):
+                if self._stack[i][0] == tag:
+                    if self._q_buf and self._q_buf[0] == i + 1:
+                        q = _clean("".join(self._q_buf[1]))
+                        if q:
+                            self._question = q
+                        self._q_buf = None
+                    del self._stack[i:]
+                    break
         if tag == "title":
             self._in_title = False
         elif tag == "h1":
@@ -118,6 +152,11 @@ class _P(HTMLParser):
             self.title += d
         if self._h1:
             self.h1 += d
+        for _, i, _, _ in self._stack:
+            if i:
+                self.id_text[i] = self.id_text.get(i, "") + d
+        if self._q_buf:
+            self._q_buf[1].append(d)
         if self._opt is not None:
             self._opt["text"].append(d)
         if self._label_open:
@@ -157,12 +196,21 @@ def parse_html_form(html: str, url: str = "") -> WebForm:
         if tag == "input" and typ == "password":
             form.login_required = True
             continue
-        if not name:
+        if not name or c.get("_hidden"):  # honeypots and CSS-hidden fields are never shown or filled
             continue
-        own = p.labels_for.get(c.get("id", "")) or _clean("".join(c["_label_ref"]))
+        by_id = _clean(p.id_text.get(c["_lab_ids"][0], "")) if c["_lab_ids"] else ""
+        own = p.labels_for.get(c.get("id", "")) or _clean("".join(c["_label_ref"])) or by_id
+        sample = lambda t: bool(re.search(r"@|^[\d\s+()/.-]+$", t or ""))
+        q = c.get("_q", "")
         label = own or c.get("aria-label") or c.get("placeholder") or name
+        if q and tag != "input" or q and typ not in ("radio", "checkbox"):
+            if sample(own) or not own:
+                label = q                      # a sample value or nothing: the question is the title
+            elif q and own and own.lower() != q.lower() and c["_lab_ids"] and "sublabel" in (c["_lab_ids"][0] or ""):
+                label = f"{q} / {own}"         # multi-part question (name: first, last)
         if tag == "input" and typ in ("radio", "checkbox"):
-            label = c.get("_prev") or c.get("aria-label") or name  # the question, not the first option
+            anc = _clean(p.id_text.get(c["_anc_ids"][0], "")) if c["_anc_ids"] else ""
+            label = anc or q or c.get("_prev") or c.get("aria-label") or name  # the question, not the first option
         if name not in groups:
             groups[name] = {"tag": tag, "type": typ, "label": label, "req": "required" in c or c.get("aria-required") == "true", "opts": []}
             order.append(name)

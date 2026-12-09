@@ -109,6 +109,8 @@ class Bot:
             return self._preview_web(uid, url, prof)
         else:
             r = self.fetch(url)
+            if getattr(r, "status_code", 200) == 404 or "Page Not Found" in r.text[:600] or "لم يتم نشر هذا المستند" in r.text:
+                return "هذا النموذج مو موجود أو انحذف أو ما عاد منشور (الرابط غلط؟). لم يُرسل شيء."
             form = gforms.parse_form(r.text, str(r.url))
         if form.login_required:
             fid = gforms.form_id(str(r.url)) or gforms.form_id(url)
