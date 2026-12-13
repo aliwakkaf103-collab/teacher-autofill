@@ -78,7 +78,8 @@ class Bot:
                     sv[matcher.norm(title)] = val
                 self.v.put(uid, cur)
                 n = len(st.pop("asked"))
-                return f"حفظت {n} جواب بملفك (مشفّر). المرة الجاية ما رح أسألك عنهم. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
+                return (f"حفظت {n} جواب بملفك (مشفّر). المرة الجاية ما رح أسألك عنهم. "
+                        + self._enketo_confirm(st["form"], "اكتب «نعم» للمتابعة أو «لا» للإلغاء."))
             if t == "جدّد" and st.get("saved_ids"):
                 byid = {x.entry_id: x for x in st["form"].fields}
                 for e in sorted(st.pop("saved_ids")):
@@ -93,7 +94,8 @@ class Bot:
                     cur[k] = v
                 self.v.put(uid, cur)
                 if not st.get("cand"):
-                    return "حدّثت ملفك بالقيمة الصحيحة. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
+                    return ("حدّثت ملفك بالقيمة الصحيحة. "
+                            + self._enketo_confirm(st["form"], "اكتب «نعم» للمتابعة أو «لا» للإلغاء."))
             if t == "احفظ" and st.get("cand"):
                 st["mode"] = "learn"
                 st["listed"] = False
@@ -103,7 +105,7 @@ class Bot:
             if t in NO or low in NO:
                 self.state.pop(uid)
                 return "أُلغي. لم يُرسل شيء."
-            return "اكتب «نعم» للإرسال أو «لا» للإلغاء."
+            return self._enketo_confirm(st["form"], "اكتب «نعم» للإرسال أو «لا» للإلغاء.")
         if uid in self.admins and "FB_PUBLIC_LOAD_DATA_" in t:
             return self.admin_ingest(uid, t, t)
         m = URL.search(t) or KOBO_URL.search(t)
@@ -213,8 +215,9 @@ class Bot:
             lines.append(f"عندي {len(req_human)} أسئلة تحتاج جوابك أنت، سأسألك واحداً واحداً. «لا» للإلغاء.")
             lines.append(self._ask(self.state[uid]))
         else:
-            lines.append("اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if form.prefill_only
-                         else "اكتب «نعم» للإرسال أو «لا» للإلغاء.")
+            lines.append(self._enketo_confirm(form,
+                         "اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if form.prefill_only
+                         else "اكتب «نعم» للإرسال أو «لا» للإلغاء."))
         return "\n".join(lines)
 
     @staticmethod
@@ -288,7 +291,7 @@ class Bot:
     def _learn_next(self, st: dict) -> str:
         if not st["cand"]:
             st["mode"] = "confirm"
-            return "تم. اكتب «نعم» للمتابعة أو «لا» للإلغاء."
+            return "تم. " + self._enketo_confirm(st["form"], "اكتب «نعم» للمتابعة أو «لا» للإلغاء.")
         title, val = st["cand"][0]
         out = f"السؤال: {title}\nجوابك: {val}\nلأي حقل من ملفك؟ اكتب رقمه، أو «تخطي»."
         if not st.get("listed"):
@@ -444,8 +447,9 @@ class Bot:
         st["mode"] = "confirm"
         byid = {x.entry_id: x for x in st["form"].fields}
         lines = ["الملخص النهائي:"] + [f"• {byid[e].title}: {a}" for e, a in st["answers"].items()]
-        tail = ["اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if st["form"].prefill_only
-                else "اكتب «نعم» للإرسال أو «لا» للإلغاء."]
+        tail = [self._enketo_confirm(st["form"],
+                "اكتب «نعم» لأجهّز رابط التعبئة أو «لا» للإلغاء." if st["form"].prefill_only
+                else "اكتب «نعم» للإرسال أو «لا» للإلغاء.")]
         if st.get("fixed"):
             tail.insert(0, "صححتلك قيمة محفوظة غلط. اكتب «احفظ» لأحدّث ملفك فيها للمرات القادمة.")
         if st.get("asked"):
@@ -453,6 +457,13 @@ class Bot:
         if st.get("cand"):
             tail.insert(0, "إذا في جواب من هدول بدك أحفظو بملفك لمرات قادمة اكتب «احفظ».")
         return "\n".join(lines + tail)
+
+    @staticmethod
+    def _enketo_confirm(form, existing_prompt: str) -> str:
+        if isinstance(form, kobo.KoboForm) and getattr(form, "view_url", ""):
+            return ("اكتب «نعم» لأجهّز لك رابطاً معبّأ، أو «لا» للإلغاء. "
+                    "ما رح أرسل النموذج عنك. افتح الرابط وراجع أجوبتك واضغط «إرسال» بنفسك على صفحة النموذج الأصلية.")
+        return existing_prompt
 
     def _submit(self, uid: int, st: dict) -> str:
         if any(f.required for f in st["human"]):
