@@ -77,7 +77,7 @@ def test_flow_generic_form_preview_then_post_only_after_yes(tmp_path):
         if b.state[5]["mode"] != "ask": break
         f = b.state[5]["queue"][0]
         b.handle(5, "1" if f.options else ("1990/5/20" if f.kind == "date" else "x"))
-    assert "تم" in b.handle(5, "نعم") or "أُرسل" in "".join(str(c) for c in calls) or calls
+    assert "ما قدرت أتأكد" in b.handle(5, "نعم")
     assert calls and calls[0][1]["csrf"] == "tok123" and calls[0][1]["gov"] == "11"
 
 
