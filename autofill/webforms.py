@@ -251,9 +251,10 @@ def build_payload(form: WebForm, answers: dict) -> dict:
     return out
 
 
-def submit(client, form: WebForm, answers) -> bool:
+def submit(client, form: WebForm, answers) -> bool | None:
     """Real network POST. Refuses protected forms; the caller must hold an explicit user confirmation."""
     if form.protection or form.login_required or form.method != "post":
         return False
     r = client.post(form.action_url, data=build_payload(form, answers), follow_redirects=True)
-    return 200 <= r.status_code < 400
+    # HTML has no common submission receipt. Do not call a status code success.
+    return None if 200 <= r.status_code < 400 else False

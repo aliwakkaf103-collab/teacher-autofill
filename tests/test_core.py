@@ -54,7 +54,7 @@ def test_no_profile_no_fetch(tmp_path):
 
 def test_inchat_answers_then_confirm_then_submit(tmp_path):
     posts = []
-    http = types.SimpleNamespace(post=lambda *a, **k: posts.append(k) or types.SimpleNamespace(status_code=200, url="x/formResponse"))
+    http = types.SimpleNamespace(post=lambda *a, **k: posts.append(k) or types.SimpleNamespace(status_code=200, url=URL.replace("/viewform", "/formResponse"), text='<div class="freebirdFormviewerViewResponseConfirmationMessage">Saved</div>'))
     resp = types.SimpleNamespace(text=HTML, url=URL)
     b = Bot(Vault(str(tmp_path / "v.json"), Vault.new_key()), http, fetch=lambda u: resp)
     b.v.put(5, PROFILE)
