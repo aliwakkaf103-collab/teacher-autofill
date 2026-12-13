@@ -355,4 +355,15 @@ def submit(client, form: KoboForm, answers, allow_real: bool = False) -> bool:
         headers={"X-OpenRosa-Version": "1.0"},
         follow_redirects=True,
     )
-    return r.status_code in (200, 201, 202)
+    # OpenRosa requires an XML receipt with HTTP 201 or 202; a 200 is not acceptance.
+    if r.status_code not in (201, 202):
+        return False
+    try:
+        receipt = ET.fromstring(r.text)
+    except ET.ParseError:
+        return False
+    ns = "{http://openrosa.org/http/response}"
+    if receipt.tag != ns + "OpenRosaResponse":
+        return False
+    messages = receipt.findall(ns + "message")
+    return all(m.get("nature", "") in ("", "submit_success") for m in messages)
