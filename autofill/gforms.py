@@ -2,6 +2,8 @@
 from __future__ import annotations
 import json, re
 from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 TYPES = {0: "short", 1: "paragraph", 2: "radio", 3: "dropdown", 4: "checkbox",
          5: "scale", 7: "grid", 9: "date", 10: "time"}
@@ -89,7 +91,35 @@ def build_payload(form: Form, answers: dict) -> dict:
     return out
 
 
+class _Receipt(HTMLParser):
+    """Recognize a confirmation element, not words in an arbitrary response."""
+
+    markers = {"freebirdFormviewerViewResponseConfirmationMessage",
+               "freebirdFormviewerViewResponseConfirmContentContainer",
+               "vHW8K"}
+
+    def __init__(self):
+        super().__init__()
+        self.confirmed = False
+        self.form_visible = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "form":
+            self.form_visible = True
+        if tag == "div" and self.markers.intersection((attrs.get("class") or "").split()):
+            self.confirmed = True
+
+
 def submit(client, form: Form, answers) -> bool:
-    """Real network POST. Caller must have explicit user confirmation first."""
+    """POST once. A 200 at formResponse is not itself a receipt."""
     r = client.post(form.action_url, data=build_payload(form, answers), follow_redirects=True)
-    return r.status_code == 200 and "formResponse" in str(r.url)
+    expected = urlsplit(form.action_url)
+    received = urlsplit(str(r.url))
+    if (r.status_code != 200 or not expected.path.endswith("/formResponse")
+            or received[:3] != expected[:3]):
+        return False
+    receipt = _Receipt()
+    receipt.feed(r.text)
+    receipt.close()
+    return receipt.confirmed and not receipt.form_visible
